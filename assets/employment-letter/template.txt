@@ -9,6 +9,8 @@ This letter confirms that {{legal_name}} is engaged by Serendipity Snow Inc., op
 
 {{legal_name}} teaches ski and snowboard lessons for our school at Mount St. Louis Moonstone, Coldwater, Ontario, and is an active instructor with us as of the date of this letter.
 
+{{certifications}}
+
 For verification, please contact us at admin@ssnow.club or +1 647 521 6850.
 
 Sincerely,

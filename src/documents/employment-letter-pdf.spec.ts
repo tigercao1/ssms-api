@@ -19,6 +19,7 @@ const values: EmploymentLetterValues = {
   season_start: 'November 1, 2026',
   season_end: 'April 30, 2027',
   email: 'alice@example.com',
+  certifications: '',
 };
 
 describe('fillEmploymentLetter', () => {
@@ -53,6 +54,17 @@ describe('the bundled template', () => {
     }
     expect(fillEmploymentLetter(template, values)).not.toContain('{{');
   });
+
+  it('leaves no paragraph behind when there are no certifications', async () => {
+    const template = await readEmploymentLetterTemplate();
+    const withoutBlock = template.replace('{{certifications}}\n\n', '');
+    expect(withoutBlock).not.toContain('{{certifications}}');
+    const paragraphs = (text: string) =>
+      text.split(/\n\s*\n/).map((paragraph) => paragraph.trim());
+    expect(paragraphs(fillEmploymentLetter(template, values))).toEqual(
+      paragraphs(fillEmploymentLetter(withoutBlock, values)),
+    );
+  });
 });
 
 describe('renderEmploymentLetter', () => {
@@ -86,6 +98,23 @@ describe('renderEmploymentLetter', () => {
     );
     expect(text).not.toMatch(/employ|full-time/i);
     expect(text).not.toContain('alice@example.com');
+    expect(text).not.toContain('holds the following');
+  });
+
+  it('prints the certifications paragraph after the place of work', async () => {
+    const bytes = await renderEmploymentLetter(
+      fillEmploymentLetter(await readEmploymentLetterTemplate(), {
+        ...values,
+        certifications:
+          'Alice Wang holds the following certification, verified by Serendipity Snow Inc. against the certificate on file:\nCASI Level 2 (snowboard instructor), valid until November 30, 2027',
+      }),
+      values.reference,
+    );
+    const text = (await pdftotext(bytes)).replace(/\s+/g, ' ');
+    expect(text).toContain(
+      'Mount St. Louis Moonstone, Coldwater, Ontario, and is an active instructor with us as of the date of this letter. Alice Wang holds the following certification, verified by Serendipity Snow Inc. against the certificate on file: CASI Level 2 (snowboard instructor), valid until November 30, 2027 For verification',
+    );
+    expect(text).not.toMatch(/employ|full-time/i);
   });
 
   it('draws the heading, keeps line breaks and renders Chinese text', async () => {

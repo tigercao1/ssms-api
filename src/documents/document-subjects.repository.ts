@@ -130,7 +130,7 @@ export class SupabaseDocumentSubjectsRepository extends DocumentSubjectsReposito
   ): Promise<InstructorCertificationRow[]> {
     const { data, error } = (await this.supabase
       .from('instructor_certifications')
-      .select('org, track, level')
+      .select('org, track, level, is_partial')
       .eq('instructor_id', instructorId)
       .order('org', { ascending: true })
       .order('track', { ascending: true })) as DbResult<

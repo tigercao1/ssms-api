@@ -30,6 +30,7 @@ export const EMPLOYMENT_LETTER_PLACEHOLDERS = [
   'season_start',
   'season_end',
   'email',
+  'certifications',
 ] as const;
 
 export type EmploymentLetterValues = Record<

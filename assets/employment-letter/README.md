@@ -21,6 +21,14 @@ the wording; no code change is needed.
 | `{{season_start}}` | First day of the current season, e.g. November 1, 2026 |
 | `{{season_end}}` | Last day of the current season, e.g. April 30, 2027 |
 | `{{email}}` | The instructor's email address |
+| `{{certifications}}` | The instructor's verified certifications as a whole paragraph, or nothing (see below) |
+
+`{{certifications}}` stands on its own paragraph. With at least one verified certification it becomes
+"<legal name> holds the following certification(s), verified by Serendipity Snow Inc. against the
+certificate(s) on file:" followed by one line per certification, for example "CASI Level 2 (snowboard
+instructor), valid until November 30, 2027". A certification counts only when its current upload is
+approved, has a verified level and is valid on the issue date; the verified level is printed, never
+the self-reported one. With none, the paragraph is left out entirely.
 
 Any other `{{...}}` in the template makes generation fail, so a typo is caught by the tests rather
 than printed on a letter.

@@ -247,6 +247,7 @@ export interface InstructorCertificationRow {
   org: CertOrg;
   track: CertTrack;
   level: number;
+  is_partial?: boolean;
 }
 
 export interface TemplateSummary {

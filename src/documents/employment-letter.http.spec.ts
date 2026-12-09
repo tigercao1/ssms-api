@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import {
+  certificationUploadRow,
   INSTRUCTOR_AUTH,
   INSTRUCTOR_USER_ID,
   InMemoryDocumentSubjectsRepository,
@@ -87,7 +88,11 @@ describe('employment letter (HTTP)', () => {
         .get('/me/employment-letter')
         .set('Authorization', INSTRUCTOR_AUTH)
         .expect(200);
-      expect(res.body).toEqual({ state: 'disabled', legalName: null });
+      expect(res.body).toEqual({
+        state: 'disabled',
+        legalName: null,
+        certifications: [],
+      });
     });
 
     it('does not generate a letter', async () => {
@@ -136,6 +141,7 @@ describe('employment letter (HTTP)', () => {
       expect(status.body).toEqual({
         state: 'ready',
         legalName: 'Alice Wang-Li',
+        certifications: [],
       });
 
       const res = await ctx
@@ -166,6 +172,141 @@ describe('employment letter (HTTP)', () => {
       expect(reference).toBeDefined();
       expect(text).toContain(
         `Issued electronically by Serendipity Snow Inc. Reference ${reference}.`,
+      );
+    });
+
+    const letterText = async () =>
+      (
+        await pdftotext(
+          new Uint8Array(
+            (
+              await ctx
+                .http()
+                .get('/me/employment-letter/letter.pdf')
+                .set('Authorization', INSTRUCTOR_AUTH)
+                .buffer(true)
+                .parse(binary)
+                .expect(200)
+            ).body as Buffer,
+          ),
+        )
+      ).replace(/\s+/g, ' ');
+
+    it('lists only verified certifications, at the verified level', async () => {
+      const alice = ctx.subjects.seedInstructor({
+        auth_user_id: INSTRUCTOR_USER_ID,
+        first_name: 'Alice',
+        last_name: 'Wang',
+      });
+      ctx.subjects.certifications.set(alice.id, [
+        { org: 'casi', track: 'regular', level: 3, is_partial: false },
+        { org: 'csia', track: 'regular', level: 3, is_partial: true },
+        { org: 'csia', track: 'park', level: 2, is_partial: false },
+        { org: 'casi', track: 'park', level: 1, is_partial: false },
+        { org: 'csia', track: 'carving', level: 1, is_partial: false },
+      ]);
+      ctx.subjects.uploads.push(
+        certificationUploadRow({
+          instructor_id: alice.id,
+          org: 'casi',
+          verified_level: 2,
+          valid_until: '2027-11-30',
+        }),
+        certificationUploadRow({
+          instructor_id: alice.id,
+          org: 'csia',
+          verified_level: 3,
+          valid_until: '2026-10-20',
+        }),
+        certificationUploadRow({
+          instructor_id: alice.id,
+          org: 'csia',
+          track: 'park',
+          review_status: 'pending',
+          verified_level: 2,
+        }),
+        certificationUploadRow({
+          instructor_id: alice.id,
+          org: 'casi',
+          track: 'park',
+          review_status: 'rejected',
+          verified_level: 1,
+        }),
+        certificationUploadRow({
+          instructor_id: alice.id,
+          org: 'csia',
+          track: 'carving',
+          verified_level: 1,
+          valid_until: '2026-10-14',
+        }),
+      );
+
+      const status = await ctx
+        .http()
+        .get('/me/employment-letter')
+        .set('Authorization', INSTRUCTOR_AUTH)
+        .expect(200);
+      expect(status.body).toEqual({
+        state: 'ready',
+        legalName: 'Alice Wang',
+        certifications: ['CSIA Level 3 Partial', 'CASI Level 2'],
+      });
+      const text = await letterText();
+      expect(text).toContain(
+        'as of the date of this letter. Alice Wang holds the following certifications, verified by Serendipity Snow Inc. against the certificates on file: CSIA Level 3 Partial (ski instructor), valid until October 20, 2026 CASI Level 2 (snowboard instructor), valid until November 30, 2027 For verification',
+      );
+      expect(text).not.toMatch(/Park|Carving|CASI Level 3/);
+      expect(text).not.toMatch(/employ|full-time/i);
+    });
+
+    it('leaves the certifications paragraph out when none is verified', async () => {
+      const alice = ctx.subjects.seedInstructor({
+        auth_user_id: INSTRUCTOR_USER_ID,
+        first_name: 'Alice',
+        last_name: 'Wang',
+      });
+      ctx.subjects.certifications.set(alice.id, [
+        { org: 'casi', track: 'regular', level: 2, is_partial: false },
+        { org: 'csia', track: 'regular', level: 2, is_partial: false },
+      ]);
+      ctx.subjects.uploads.push(
+        certificationUploadRow({
+          instructor_id: alice.id,
+          org: 'casi',
+          verified_level: null,
+        }),
+      );
+
+      const status = await ctx
+        .http()
+        .get('/me/employment-letter')
+        .set('Authorization', INSTRUCTOR_AUTH)
+        .expect(200);
+      expect(status.body).toMatchObject({ certifications: [] });
+      const text = await letterText();
+      expect(text).toContain(
+        'as of the date of this letter. For verification, please contact us',
+      );
+      expect(text).not.toMatch(/holds the following|CASI|CSIA/);
+    });
+
+    it('lists a single certification in the singular', async () => {
+      const alice = ctx.subjects.seedInstructor({
+        auth_user_id: INSTRUCTOR_USER_ID,
+        first_name: 'Alice',
+        last_name: 'Wang',
+      });
+      ctx.subjects.uploads.push(
+        certificationUploadRow({
+          instructor_id: alice.id,
+          org: 'casi',
+          verified_level: 2,
+          valid_until: '2027-11-30',
+        }),
+      );
+
+      expect(await letterText()).toContain(
+        'Alice Wang holds the following certification, verified by Serendipity Snow Inc. against the certificate on file: CASI Level 2 (snowboard instructor), valid until November 30, 2027',
       );
     });
 
@@ -222,6 +363,7 @@ describe('employment letter (HTTP)', () => {
       expect(status.body).toEqual({
         state: 'legal_name_missing',
         legalName: null,
+        certifications: [],
       });
       const res = await ctx
         .http()
@@ -248,7 +390,11 @@ describe('employment letter (HTTP)', () => {
         .get('/me/employment-letter')
         .set('Authorization', INSTRUCTOR_AUTH)
         .expect(200);
-      expect(status.body).toEqual({ state: 'not_eligible', legalName: null });
+      expect(status.body).toEqual({
+        state: 'not_eligible',
+        legalName: null,
+        certifications: [],
+      });
       const res = await ctx
         .http()
         .get('/me/employment-letter/letter.pdf')

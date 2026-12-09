@@ -13,9 +13,13 @@ import {
   readEmploymentLetterTemplate,
   renderEmploymentLetter,
 } from './employment-letter-pdf';
-import { documentReference } from './letterhead';
+import { documentReference, ISSUER } from './letterhead';
 import { INSTRUCTOR_PROFILE_NOT_FOUND } from './me-documents.service';
 import { PdfWorkQueue } from './pdf-work-queue';
+import {
+  type VerifiedCertification,
+  verifiedCertifications,
+} from './verified-certifications';
 
 export const EMPLOYMENT_LETTER_FLAG = 'EMPLOYMENT_LETTER_ENABLED';
 export const EMPLOYMENT_LETTER_DISABLED =
@@ -35,6 +39,7 @@ export type EmploymentLetterState =
 export interface EmploymentLetterStatus {
   state: EmploymentLetterState;
   legalName: string | null;
+  certifications: string[];
 }
 
 export interface EmploymentLetterFile {
@@ -59,6 +64,23 @@ export function strictLegalName(
   return first && last ? `${first} ${last}` : null;
 }
 
+export function certificationsParagraph(
+  legalName: string,
+  certifications: readonly VerifiedCertification[],
+): string {
+  if (certifications.length === 0) {
+    return '';
+  }
+  const plural = certifications.length > 1 ? 's' : '';
+  return [
+    `${legalName} holds the following certification${plural}, verified by ${ISSUER.legalName} against the certificate${plural} on file:`,
+    ...certifications.map(
+      (cert) =>
+        `${cert.label} (${cert.discipline} instructor), valid until ${longDate(cert.validUntil)}`,
+    ),
+  ].join('\n');
+}
+
 @Injectable()
 export class EmploymentLetterService {
   constructor(
@@ -74,16 +96,30 @@ export class EmploymentLetterService {
 
   async status(authUserId: string): Promise<EmploymentLetterStatus> {
     if (!this.isEnabled()) {
-      return { state: 'disabled', legalName: null };
+      return { state: 'disabled', legalName: null, certifications: [] };
     }
     const instructor = await this.findInstructor(authUserId);
     if (!instructor.is_active || instructor.approval_status !== 'approved') {
-      return { state: 'not_eligible', legalName: null };
+      return { state: 'not_eligible', legalName: null, certifications: [] };
     }
     const legalName = strictLegalName(instructor);
+    const certifications = (
+      await this.verifiedCertifications(instructor.id, this.seasons.today())
+    ).map((cert) => cert.label);
     return legalName
-      ? { state: 'ready', legalName }
-      : { state: 'legal_name_missing', legalName: null };
+      ? { state: 'ready', legalName, certifications }
+      : { state: 'legal_name_missing', legalName: null, certifications };
+  }
+
+  async verifiedCertifications(
+    instructorId: string,
+    today: string,
+  ): Promise<VerifiedCertification[]> {
+    const [certifications, uploads] = await Promise.all([
+      this.subjects.listCertifications(instructorId),
+      this.subjects.listCertificationUploads(instructorId),
+    ]);
+    return verifiedCertifications(certifications, uploads, today);
   }
 
   async generate(authUserId: string): Promise<EmploymentLetterFile> {
@@ -99,7 +135,10 @@ export class EmploymentLetterService {
       throw new ConflictException(LEGAL_NAME_REQUIRED);
     }
     const today = this.seasons.today();
-    const season = await this.seasons.current();
+    const [season, certifications] = await Promise.all([
+      this.seasons.current(),
+      this.verifiedCertifications(instructor.id, today),
+    ]);
     const reference = documentReference(
       this.config.getOrThrow<string>(REFERENCE_SECRET),
       'SSL',
@@ -114,6 +153,7 @@ export class EmploymentLetterService {
       season_start: season ? longDate(season.starts_on) : '—',
       season_end: season ? longDate(season.ends_on) : '—',
       email: instructor.email,
+      certifications: certificationsParagraph(legalName, certifications),
     });
     const bytes = await this.pdfQueue.run(() =>
       renderEmploymentLetter(text, reference),

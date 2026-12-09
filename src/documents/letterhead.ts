@@ -17,6 +17,7 @@ export const ISSUER = {
   phone: '+1 647 521 6850',
   email: 'admin@ssnow.club',
   website: 'https://ssnow.club',
+  businessNumber: '749052213',
 } as const;
 
 export const LETTERHEAD_LOGO = join(
@@ -88,6 +89,7 @@ export function drawLetterhead(
       (row): [string, number] => [row, DETAIL_SIZE],
     ),
     [ISSUER.address, DETAIL_SIZE],
+    [`Business Number ${ISSUER.businessNumber}`, DETAIL_SIZE],
     [`${ISSUER.phone}  |  ${ISSUER.email}  |  ${ISSUER.website}`, DETAIL_SIZE],
   ];
   let y = top;

@@ -84,6 +84,7 @@ describe('renderEmploymentLetter', () => {
     expect(text).toContain(
       '3251 Ridgeleigh Heights, Mississauga, Ontario L5M 6S7',
     );
+    expect(text).toContain('Business Number 749052213');
     expect(text).toContain('+1 647 521 6850');
     expect(text).toContain('https://ssnow.club');
     expect(text).toContain('Confirmation of Engagement');

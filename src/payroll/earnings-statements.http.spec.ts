@@ -249,6 +249,15 @@ describe('earnings statements (HTTP)', () => {
           instructor_id: ADA_ID,
           org: 'casi',
           verified_level: 2,
+          verified_partial: false,
+          valid_until: '2027-11-30',
+        }),
+        certificationUploadRow({
+          instructor_id: ADA_ID,
+          org: 'casi',
+          track: 'carving',
+          verified_level: 1,
+          verified_partial: null,
           valid_until: '2027-11-30',
         }),
         certificationUploadRow({
@@ -273,7 +282,7 @@ describe('earnings statements (HTTP)', () => {
       expect(text).toContain(
         'Role: Ski instructor, CSIA Level 3 Partial; Snowboard instructor, CASI Level 2',
       );
-      expect(text).not.toContain('Park');
+      expect(text).not.toMatch(/Park|Carving/);
     });
 
     it('uses a stable statement number per period and instructor', async () => {

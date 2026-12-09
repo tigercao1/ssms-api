@@ -7,7 +7,7 @@ To whom it may concern,
 
 This letter confirms that {{legal_name}} is engaged by Serendipity Snow Inc., operating as Serendipity Snow School and Serendipity Ski and Snowboard Club, as a seasonal independent contractor working as a ski and snowboard instructor for the {{season}} season ({{season_start}} to {{season_end}}).
 
-{{legal_name}} teaches ski and snowboard lessons for our school at Mount St. Louis Moonstone, Coldwater, Ontario, and is an active instructor with us as of the date of this letter.
+{{legal_name}} teaches ski and snowboard lessons for our school at Mount St. Louis Moonstone, Coldwater, Ontario, and is an active instructor with us as of the date of this letter. Mount St. Louis Moonstone lists Serendipity Snow as an approved partner snow school at https://www.mountstlouis.com/partnered-clubs-and-groups/.
 
 {{certifications}}
 

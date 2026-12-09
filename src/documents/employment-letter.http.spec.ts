@@ -255,7 +255,7 @@ describe('employment letter (HTTP)', () => {
       });
       const text = await letterText();
       expect(text).toContain(
-        'as of the date of this letter. Alice Wang holds the following certifications, verified by Serendipity Snow Inc. against the certificates on file: CSIA Level 3 Partial (ski instructor), valid until October 20, 2026 CASI Level 2 (snowboard instructor), valid until November 30, 2027 For verification',
+        'https://www.mountstlouis.com/partnered-clubs-and-groups/. Alice Wang holds the following certifications, verified by Serendipity Snow Inc. against the certificates on file: CSIA Level 3 Partial (ski instructor), valid until October 20, 2026 CASI Level 2 (snowboard instructor), valid until November 30, 2027 For verification',
       );
       expect(text).not.toMatch(/Park|Carving|CASI Level 3/);
       expect(text).not.toMatch(/employ|full-time/i);
@@ -287,7 +287,7 @@ describe('employment letter (HTTP)', () => {
       expect(status.body).toMatchObject({ certifications: [] });
       const text = await letterText();
       expect(text).toContain(
-        'as of the date of this letter. For verification, please contact us',
+        'https://www.mountstlouis.com/partnered-clubs-and-groups/. For verification, please contact us',
       );
       expect(text).not.toMatch(/holds the following|CASI|CSIA/);
     });

@@ -93,6 +93,9 @@ describe('renderEmploymentLetter', () => {
       'Alice Wang is engaged by Serendipity Snow Inc., operating as Serendipity Snow School and Serendipity Ski and Snowboard Club, as a seasonal independent contractor',
     );
     expect(text).toContain('Mount St. Louis Moonstone, Coldwater, Ontario');
+    expect(text).toContain(
+      'Mount St. Louis Moonstone lists Serendipity Snow as an approved partner snow school at https://www.mountstlouis.com/partnered-clubs-and-groups/.',
+    );
     expect(text).toContain('Wenyue Deng Chief Executive Officer');
     expect(text).toContain(
       'Issued electronically by Serendipity Snow Inc. Reference SSL-20261019-ABC123.',
@@ -113,7 +116,7 @@ describe('renderEmploymentLetter', () => {
     );
     const text = (await pdftotext(bytes)).replace(/\s+/g, ' ');
     expect(text).toContain(
-      'Mount St. Louis Moonstone, Coldwater, Ontario, and is an active instructor with us as of the date of this letter. Alice Wang holds the following certification, verified by Serendipity Snow Inc. against the certificate on file: CASI Level 2 (snowboard instructor), valid until November 30, 2027 For verification',
+      'https://www.mountstlouis.com/partnered-clubs-and-groups/. Alice Wang holds the following certification, verified by Serendipity Snow Inc. against the certificate on file: CASI Level 2 (snowboard instructor), valid until November 30, 2027 For verification',
     );
     expect(text).not.toMatch(/employ|full-time/i);
   });

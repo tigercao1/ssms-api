@@ -13,16 +13,18 @@ import {
   readEmploymentLetterTemplate,
   renderEmploymentLetter,
 } from './employment-letter-pdf';
+import { documentReference } from './letterhead';
 import { INSTRUCTOR_PROFILE_NOT_FOUND } from './me-documents.service';
 import { PdfWorkQueue } from './pdf-work-queue';
 
 export const EMPLOYMENT_LETTER_FLAG = 'EMPLOYMENT_LETTER_ENABLED';
 export const EMPLOYMENT_LETTER_DISABLED =
-  'Employment letters are not available yet';
+  'Letters of engagement are not available yet';
 export const EMPLOYMENT_LETTER_NOT_ELIGIBLE =
-  'Employment letters are only available to approved, active instructors';
+  'Letters of engagement are only available to approved, active instructors';
 export const LEGAL_NAME_REQUIRED =
-  'Add your legal first and last name to your profile to get an employment letter';
+  'Add your legal first and last name to your profile to get a letter of engagement';
+export const REFERENCE_SECRET = 'SUPABASE_SECRET_KEY';
 
 export type EmploymentLetterState =
   | 'disabled'
@@ -98,16 +100,25 @@ export class EmploymentLetterService {
     }
     const today = this.seasons.today();
     const season = await this.seasons.current();
+    const reference = documentReference(
+      this.config.getOrThrow<string>(REFERENCE_SECRET),
+      'SSL',
+      today,
+      instructor.id,
+    );
     const text = fillEmploymentLetter(await readEmploymentLetterTemplate(), {
       legal_name: legalName,
       issue_date: longDate(today),
+      reference,
       season: season?.key ?? '—',
       season_start: season ? longDate(season.starts_on) : '—',
       season_end: season ? longDate(season.ends_on) : '—',
       email: instructor.email,
     });
-    const bytes = await this.pdfQueue.run(() => renderEmploymentLetter(text));
-    return { filename: `employment-letter-${today}.pdf`, bytes };
+    const bytes = await this.pdfQueue.run(() =>
+      renderEmploymentLetter(text, reference),
+    );
+    return { filename: `letter-of-engagement-${today}.pdf`, bytes };
   }
 
   private async findInstructor(

@@ -23,6 +23,7 @@ import {
   EMPLOYMENT_LETTER_NOT_ELIGIBLE,
   EmploymentLetterService,
   LEGAL_NAME_REQUIRED,
+  REFERENCE_SECRET,
 } from './employment-letter.service';
 import { INSTRUCTOR_PROFILE_NOT_FOUND } from './me-documents.service';
 import { MeEmploymentLetterController } from './me-employment-letter.controller';
@@ -52,7 +53,10 @@ async function start(env: Record<string, string>) {
         { provide: AuditService, useValue: recordingAudit() },
         {
           provide: ConfigService,
-          useValue: { get: (key: string) => env[key] },
+          useValue: {
+            get: (key: string) => env[key],
+            getOrThrow: (key: string) => env[key],
+          },
         },
       ],
     }),
@@ -109,7 +113,10 @@ describe('employment letter (HTTP)', () => {
 
   describe('with the flag on', () => {
     beforeEach(async () => {
-      ctx = await start({ [EMPLOYMENT_LETTER_FLAG]: ' true ' });
+      ctx = await start({
+        [EMPLOYMENT_LETTER_FLAG]: ' true ',
+        [REFERENCE_SECRET]: 'reference-secret',
+      });
     });
 
     it('generates a PDF with the legal name, issue date and current season', async () => {
@@ -140,7 +147,7 @@ describe('employment letter (HTTP)', () => {
         .expect(200);
       expect(res.headers['content-type']).toBe('application/pdf');
       expect(res.headers['content-disposition']).toBe(
-        'attachment; filename="employment-letter-2026-10-15.pdf"',
+        'attachment; filename="letter-of-engagement-2026-10-15.pdf"',
       );
       expect(res.headers['cache-control']).toBe('no-store');
       const bytes = new Uint8Array(res.body as Buffer);
@@ -153,6 +160,47 @@ describe('employment letter (HTTP)', () => {
         '2026/27 season (November 1, 2026 to April 30, 2027)',
       );
       expect(text).not.toContain('{{');
+      expect(text).not.toContain('alice@example.com');
+      expect(text).not.toMatch(/employ|full-time/i);
+      const reference = /Reference: (SSL-20261015-[0-9A-F]{6})/.exec(text)?.[1];
+      expect(reference).toBeDefined();
+      expect(text).toContain(
+        `Issued electronically by Serendipity Snow Inc. Reference ${reference}.`,
+      );
+    });
+
+    it('gives each instructor a stable reference for the day', async () => {
+      const alice = ctx.subjects.seedInstructor({
+        auth_user_id: INSTRUCTOR_USER_ID,
+        first_name: 'Alice',
+        last_name: 'Wang',
+      });
+      const download = async () =>
+        /Reference: (\S+)/.exec(
+          await pdftotext(
+            new Uint8Array(
+              (
+                await ctx
+                  .http()
+                  .get('/me/employment-letter/letter.pdf')
+                  .set('Authorization', INSTRUCTOR_AUTH)
+                  .buffer(true)
+                  .parse(binary)
+                  .expect(200)
+              ).body as Buffer,
+            ),
+          ),
+        )?.[1];
+
+      const first = await download();
+      expect(await download()).toBe(first);
+      ctx.subjects.instructors.delete(alice.id);
+      ctx.subjects.seedInstructor({
+        auth_user_id: INSTRUCTOR_USER_ID,
+        first_name: 'Alice',
+        last_name: 'Wang',
+      });
+      expect(await download()).not.toBe(first);
     });
 
     it.each([

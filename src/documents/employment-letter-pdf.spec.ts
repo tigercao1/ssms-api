@@ -14,6 +14,7 @@ jest.setTimeout(30_000);
 const values: EmploymentLetterValues = {
   legal_name: 'Alice Wang',
   issue_date: 'October 19, 2026',
+  reference: 'SSL-20261019-ABC123',
   season: '2026/27',
   season_start: 'November 1, 2026',
   season_end: 'April 30, 2027',
@@ -55,9 +56,42 @@ describe('the bundled template', () => {
 });
 
 describe('renderEmploymentLetter', () => {
+  it('renders the bundled letter on letterhead without stating employment', async () => {
+    const bytes = await renderEmploymentLetter(
+      fillEmploymentLetter(await readEmploymentLetterTemplate(), values),
+      values.reference,
+    );
+    const doc = await PDFDocument.load(bytes);
+    expect(doc.getPageCount()).toBe(1);
+    expect(doc.getTitle()).toBe('Letter of engagement');
+    const text = (await pdftotext(bytes)).replace(/\s+/g, ' ');
+    expect(text).toContain('Serendipity Snow Inc.');
+    expect(text).toContain(
+      'operating as Serendipity Snow School and Serendipity Ski and Snowboard Club',
+    );
+    expect(text).toContain(
+      '3251 Ridgeleigh Heights, Mississauga, Ontario L5M 6S7',
+    );
+    expect(text).toContain('+1 647 521 6850');
+    expect(text).toContain('https://ssnow.club');
+    expect(text).toContain('Confirmation of Engagement');
+    expect(text).toContain('Reference: SSL-20261019-ABC123');
+    expect(text).toContain(
+      'Alice Wang is engaged by Serendipity Snow Inc., operating as Serendipity Snow School and Serendipity Ski and Snowboard Club, as a seasonal independent contractor',
+    );
+    expect(text).toContain('Mount St. Louis Moonstone, Coldwater, Ontario');
+    expect(text).toContain('Wenyue Deng Chief Executive Officer');
+    expect(text).toContain(
+      'Issued electronically by Serendipity Snow Inc. Reference SSL-20261019-ABC123.',
+    );
+    expect(text).not.toMatch(/employ|full-time/i);
+    expect(text).not.toContain('alice@example.com');
+  });
+
   it('draws the heading, keeps line breaks and renders Chinese text', async () => {
     const bytes = await renderEmploymentLetter(
       '# Letter title\n\nFirst line\nSecond line\n\n兹证明 Alice Wang 受雇于 SSnow。',
+      'SSL-20261019-ABC123',
     );
     const text = await pdftotext(bytes);
     expect(text).toContain('Letter title');
@@ -67,12 +101,16 @@ describe('renderEmploymentLetter', () => {
   });
 
   it('wraps long paragraphs and continues on a new page', async () => {
-    const paragraph = 'employment '.repeat(120).trim();
+    const paragraph = 'engagement '.repeat(120).trim();
     const bytes = await renderEmploymentLetter(
       Array.from({ length: 8 }, () => paragraph).join('\n\n'),
+      'SSL-20261019-ABC123',
     );
     const doc = await PDFDocument.load(bytes);
     expect(doc.getPageCount()).toBeGreaterThan(1);
-    expect(doc.getTitle()).toBe('Employment letter');
+    const pages = (await pdftotext(bytes)).split('\f').filter(Boolean);
+    for (const page of pages) {
+      expect(page).toContain('Reference SSL-20261019-ABC123.');
+    }
   });
 });

@@ -6,7 +6,9 @@ import {
   certificationUploadRow,
   INSTRUCTOR_AUTH,
   INSTRUCTOR_USER_ID,
+  InMemoryDocumentAssignmentsRepository,
   InMemoryDocumentSubjectsRepository,
+  InMemoryDocumentTemplatesRepository,
   startDocumentsApp,
   UNVERIFIED_AUTH,
 } from '../../test/helpers/documents-fakes';
@@ -17,16 +19,23 @@ import {
 import { pdftotext } from '../../test/helpers/pdf-render';
 import { recordingAudit } from '../../test/helpers/public-pages-fakes';
 import { AuditService } from '../audit/audit.service';
+import { DocumentAssignmentsRepository } from './document-assignments.repository';
 import { DocumentSubjectsRepository } from './document-subjects.repository';
+import { DocumentTemplatesRepository } from './document-templates.repository';
+import type { CertificationUploadRow } from './documents.types';
 import {
   EMPLOYMENT_LETTER_DISABLED,
   EMPLOYMENT_LETTER_FLAG,
   EMPLOYMENT_LETTER_NOT_ELIGIBLE,
   EmploymentLetterService,
   LEGAL_NAME_REQUIRED,
+  ONBOARDING_INCOMPLETE,
   REFERENCE_SECRET,
 } from './employment-letter.service';
-import { INSTRUCTOR_PROFILE_NOT_FOUND } from './me-documents.service';
+import {
+  INSTRUCTOR_PROFILE_NOT_FOUND,
+  MeDocumentsService,
+} from './me-documents.service';
 import { MeEmploymentLetterController } from './me-employment-letter.controller';
 import { PdfWorkQueue } from './pdf-work-queue';
 
@@ -43,14 +52,22 @@ const binary = (
 
 async function start(env: Record<string, string>) {
   const subjects = new InMemoryDocumentSubjectsRepository();
+  const templates = new InMemoryDocumentTemplatesRepository();
+  const assignments = new InMemoryDocumentAssignmentsRepository(
+    templates,
+    subjects,
+  );
   const app = await startDocumentsApp(
     Test.createTestingModule({
       controllers: [MeEmploymentLetterController],
       providers: [
         EmploymentLetterService,
+        MeDocumentsService,
         PdfWorkQueue,
         ...seasonsProviders(seasonsRepo('2025/26', '2026/27')),
         { provide: DocumentSubjectsRepository, useValue: subjects },
+        { provide: DocumentTemplatesRepository, useValue: templates },
+        { provide: DocumentAssignmentsRepository, useValue: assignments },
         { provide: AuditService, useValue: recordingAudit() },
         {
           provide: ConfigService,
@@ -62,7 +79,28 @@ async function start(env: Record<string, string>) {
       ],
     }),
   );
-  return { app, subjects, http: () => request(app.getHttpServer()) };
+  const assign = (
+    instructorId: string,
+    status: 'assigned' | 'completed',
+    required = true,
+  ) =>
+    assignments.seed({
+      template_id: templates.seed({ required }).id,
+      subject_id: instructorId,
+      season: null,
+      status,
+    });
+  const completeOnboarding = (instructorId: string) => {
+    assign(instructorId, 'completed');
+    assign(instructorId, 'assigned', false);
+  };
+  return {
+    app,
+    subjects,
+    assign,
+    completeOnboarding,
+    http: () => request(app.getHttpServer()),
+  };
 }
 
 describe('employment letter (HTTP)', () => {
@@ -125,13 +163,14 @@ describe('employment letter (HTTP)', () => {
     });
 
     it('generates a PDF with the legal name, issue date and current season', async () => {
-      ctx.subjects.seedInstructor({
+      const alice = ctx.subjects.seedInstructor({
         auth_user_id: INSTRUCTOR_USER_ID,
         first_name: ' Alice ',
         last_name: 'Wang-Li',
         display_name_en: 'Ally',
         email: 'alice@example.com',
       });
+      ctx.completeOnboarding(alice.id);
 
       const status = await ctx
         .http()
@@ -201,10 +240,8 @@ describe('employment letter (HTTP)', () => {
       ctx.subjects.certifications.set(alice.id, [
         { org: 'casi', track: 'regular', level: 3, is_partial: false },
         { org: 'csia', track: 'regular', level: 3, is_partial: true },
-        { org: 'csia', track: 'park', level: 2, is_partial: false },
-        { org: 'casi', track: 'park', level: 1, is_partial: false },
-        { org: 'csia', track: 'carving', level: 1, is_partial: false },
       ]);
+      ctx.completeOnboarding(alice.id);
       ctx.subjects.uploads.push(
         certificationUploadRow({
           instructor_id: alice.id,
@@ -277,7 +314,13 @@ describe('employment letter (HTTP)', () => {
           org: 'casi',
           verified_level: null,
         }),
+        certificationUploadRow({
+          instructor_id: alice.id,
+          org: 'csia',
+          verified_level: null,
+        }),
       );
+      ctx.completeOnboarding(alice.id);
 
       const status = await ctx
         .http()
@@ -405,21 +448,46 @@ describe('employment letter (HTTP)', () => {
       ['pending', { approval_status: 'pending' }],
       ['rejected', { approval_status: 'rejected' }],
       ['deactivated', { is_active: false }],
-    ])('refuses a %s instructor', async (_label, overrides) => {
-      ctx.subjects.seedInstructor({
-        auth_user_id: INSTRUCTOR_USER_ID,
-        first_name: 'Alice',
-        last_name: 'Wang',
-        ...overrides,
-      });
+    ])(
+      'refuses a %s instructor ahead of incomplete onboarding',
+      async (_label, overrides) => {
+        const alice = ctx.subjects.seedInstructor({
+          auth_user_id: INSTRUCTOR_USER_ID,
+          first_name: 'Alice',
+          last_name: 'Wang',
+          ...overrides,
+        });
+        ctx.assign(alice.id, 'assigned');
 
+        const status = await ctx
+          .http()
+          .get('/me/employment-letter')
+          .set('Authorization', INSTRUCTOR_AUTH)
+          .expect(200);
+        expect(status.body).toEqual({
+          state: 'not_eligible',
+          legalName: null,
+          certifications: [],
+        });
+        const res = await ctx
+          .http()
+          .get('/me/employment-letter/letter.pdf')
+          .set('Authorization', INSTRUCTOR_AUTH)
+          .expect(403);
+        expect(res.body).toMatchObject({
+          message: EMPLOYMENT_LETTER_NOT_ELIGIBLE,
+        });
+      },
+    );
+
+    const expectOnboardingIncomplete = async () => {
       const status = await ctx
         .http()
         .get('/me/employment-letter')
         .set('Authorization', INSTRUCTOR_AUTH)
         .expect(200);
       expect(status.body).toEqual({
-        state: 'not_eligible',
+        state: 'onboarding_incomplete',
         legalName: null,
         certifications: [],
       });
@@ -428,9 +496,62 @@ describe('employment letter (HTTP)', () => {
         .get('/me/employment-letter/letter.pdf')
         .set('Authorization', INSTRUCTOR_AUTH)
         .expect(403);
-      expect(res.body).toMatchObject({
-        message: EMPLOYMENT_LETTER_NOT_ELIGIBLE,
+      expect(res.body).toMatchObject({ message: ONBOARDING_INCOMPLETE });
+    };
+
+    it('refuses an instructor with a required document left', async () => {
+      const alice = ctx.subjects.seedInstructor({
+        auth_user_id: INSTRUCTOR_USER_ID,
+        first_name: 'Alice',
+        last_name: 'Wang',
       });
+      ctx.completeOnboarding(alice.id);
+      ctx.assign(alice.id, 'assigned');
+
+      await expectOnboardingIncomplete();
+    });
+
+    it.each<[string, Partial<CertificationUploadRow>[]]>([
+      ['missing', []],
+      ['rejected', [{ review_status: 'rejected' }]],
+      ['awaiting review', [{ review_status: 'pending' }]],
+      ['expired', [{ valid_until: '2026-10-14' }]],
+    ])(
+      'refuses an instructor whose certification upload is %s',
+      async (_label, uploads) => {
+        const alice = ctx.subjects.seedInstructor({
+          auth_user_id: INSTRUCTOR_USER_ID,
+          first_name: 'Alice',
+          last_name: 'Wang',
+        });
+        ctx.completeOnboarding(alice.id);
+        ctx.subjects.certifications.set(alice.id, [
+          { org: 'csia', track: 'regular', level: 2, is_partial: false },
+        ]);
+        ctx.subjects.uploads.push(
+          ...uploads.map((overrides) =>
+            certificationUploadRow({
+              instructor_id: alice.id,
+              verified_level: 2,
+              verified_partial: false,
+              ...overrides,
+            }),
+          ),
+        );
+
+        await expectOnboardingIncomplete();
+      },
+    );
+
+    it('asks for onboarding ahead of the legal name', async () => {
+      const alice = ctx.subjects.seedInstructor({
+        auth_user_id: INSTRUCTOR_USER_ID,
+        first_name: null,
+        last_name: null,
+      });
+      ctx.assign(alice.id, 'assigned');
+
+      await expectOnboardingIncomplete();
     });
 
     it('answers 404 when the caller has no instructor profile', async () => {

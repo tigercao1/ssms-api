@@ -14,7 +14,10 @@ import {
   renderEmploymentLetter,
 } from './employment-letter-pdf';
 import { documentReference, ISSUER } from './letterhead';
-import { INSTRUCTOR_PROFILE_NOT_FOUND } from './me-documents.service';
+import {
+  INSTRUCTOR_PROFILE_NOT_FOUND,
+  MeDocumentsService,
+} from './me-documents.service';
 import { PdfWorkQueue } from './pdf-work-queue';
 import {
   type VerifiedCertification,
@@ -28,11 +31,14 @@ export const EMPLOYMENT_LETTER_NOT_ELIGIBLE =
   'Letters of engagement are only available to approved, active instructors';
 export const LEGAL_NAME_REQUIRED =
   'Add your legal first and last name to your profile to get a letter of engagement';
+export const ONBOARDING_INCOMPLETE =
+  'Finish your onboarding documents and certificates to request this';
 export const REFERENCE_SECRET = 'SUPABASE_SECRET_KEY';
 
 export type EmploymentLetterState =
   | 'disabled'
   | 'not_eligible'
+  | 'onboarding_incomplete'
   | 'legal_name_missing'
   | 'ready';
 
@@ -41,6 +47,18 @@ export interface EmploymentLetterStatus {
   legalName: string | null;
   certifications: string[];
 }
+
+export type InstructorEligibility =
+  | { state: 'ready'; instructor: DocumentInstructorRow; legalName: string }
+  | {
+      state: 'legal_name_missing';
+      instructor: DocumentInstructorRow;
+      legalName: null;
+    }
+  | {
+      state: 'disabled' | 'not_eligible' | 'onboarding_incomplete';
+      legalName: null;
+    };
 
 export interface EmploymentLetterFile {
   filename: string;
@@ -88,27 +106,48 @@ export class EmploymentLetterService {
     private readonly subjects: DocumentSubjectsRepository,
     private readonly seasons: SeasonsService,
     private readonly pdfQueue: PdfWorkQueue,
+    private readonly onboarding: MeDocumentsService,
   ) {}
 
   isEnabled(): boolean {
     return this.config.get<string>(EMPLOYMENT_LETTER_FLAG)?.trim() === 'true';
   }
 
-  async status(authUserId: string): Promise<EmploymentLetterStatus> {
+  async eligibility(authUserId: string): Promise<InstructorEligibility> {
     if (!this.isEnabled()) {
-      return { state: 'disabled', legalName: null, certifications: [] };
+      return { state: 'disabled', legalName: null };
     }
     const instructor = await this.findInstructor(authUserId);
     if (!instructor.is_active || instructor.approval_status !== 'approved') {
-      return { state: 'not_eligible', legalName: null, certifications: [] };
+      return { state: 'not_eligible', legalName: null };
+    }
+    const lock = await this.onboarding.onboardingLockFor(
+      instructor,
+      this.seasons.today(),
+    );
+    if (lock !== null) {
+      return { state: 'onboarding_incomplete', legalName: null };
     }
     const legalName = strictLegalName(instructor);
-    const certifications = (
-      await this.verifiedCertifications(instructor.id, this.seasons.today())
-    ).map((cert) => cert.label);
     return legalName
-      ? { state: 'ready', legalName, certifications }
-      : { state: 'legal_name_missing', legalName: null, certifications };
+      ? { state: 'ready', instructor, legalName }
+      : { state: 'legal_name_missing', instructor, legalName: null };
+  }
+
+  async status(authUserId: string): Promise<EmploymentLetterStatus> {
+    const eligibility = await this.eligibility(authUserId);
+    const certifications =
+      'instructor' in eligibility
+        ? await this.verifiedCertifications(
+            eligibility.instructor.id,
+            this.seasons.today(),
+          )
+        : [];
+    return {
+      state: eligibility.state,
+      legalName: eligibility.legalName,
+      certifications: certifications.map((cert) => cert.label),
+    };
   }
 
   async verifiedCertifications(
@@ -120,17 +159,18 @@ export class EmploymentLetterService {
   }
 
   async generate(authUserId: string): Promise<EmploymentLetterFile> {
-    if (!this.isEnabled()) {
-      throw new NotFoundException(EMPLOYMENT_LETTER_DISABLED);
+    const eligibility = await this.eligibility(authUserId);
+    switch (eligibility.state) {
+      case 'disabled':
+        throw new NotFoundException(EMPLOYMENT_LETTER_DISABLED);
+      case 'not_eligible':
+        throw new ForbiddenException(EMPLOYMENT_LETTER_NOT_ELIGIBLE);
+      case 'onboarding_incomplete':
+        throw new ForbiddenException(ONBOARDING_INCOMPLETE);
+      case 'legal_name_missing':
+        throw new ConflictException(LEGAL_NAME_REQUIRED);
     }
-    const instructor = await this.findInstructor(authUserId);
-    if (!instructor.is_active || instructor.approval_status !== 'approved') {
-      throw new ForbiddenException(EMPLOYMENT_LETTER_NOT_ELIGIBLE);
-    }
-    const legalName = strictLegalName(instructor);
-    if (!legalName) {
-      throw new ConflictException(LEGAL_NAME_REQUIRED);
-    }
+    const { instructor, legalName } = eligibility;
     const today = this.seasons.today();
     const [season, certifications] = await Promise.all([
       this.seasons.current(),

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import {
+  certificationUploadRow,
   INSTRUCTOR_AUTH,
   INSTRUCTOR_USER_ID,
   InMemoryDocumentSubjectsRepository,
@@ -214,23 +215,63 @@ describe('earnings statements (HTTP)', () => {
         .split('\f')
         .filter((page) => page.trim() !== '')
         .map((page) => page.replace(/\s+/g, ' '));
-      expect(first).toContain('Ada Lin ada@example.com SSE-20251215-');
-      expect(first).toContain('January 20, 2026');
-      expect(first).toContain('December 15, 2025 to December 28, 2025');
-      expect(first).toContain('Gross earnings year to date (2025) $60.00');
-      expect(second).toContain('December 29, 2025 to January 11, 2026');
-      expect(second).toContain('January 16, 2026');
+      expect(first).toContain('Ada Lin');
+      expect(first).toContain('ada@example.com');
+      expect(first).toContain('Role: Ski and snowboard instructor');
+      expect(first).toMatch(/SSE-20251215-[0-9A-F]{6}/);
+      expect(first).toContain('Issue date January 20, 2026');
+      expect(first).toContain('Pay period Dec 15, 2025 to Dec 28, 2025');
+      expect(first).toContain('Year-to-date gross (2025) $60.00');
+      expect(second).toContain('Pay period Dec 29, 2025 to Jan 11, 2026');
+      expect(second).toContain('Payment date January 16, 2026');
       expect(second).toContain('Clinic bonus $25.50');
-      expect(second).toContain('Gross earnings this period $85.50');
-      expect(second).toContain('Income tax / CPP / EI $0.00');
-      expect(second).toContain('Net paid this period $85.50');
-      expect(second).toContain('Gross earnings year to date (2026) $85.50');
+      expect(second).toContain(
+        'Gross earnings $85.50 Income tax withheld $0.00 CPP contributions $0.00 EI premiums $0.00 Net paid $85.50 Year-to-date gross (2026) $85.50',
+      );
       for (const page of [first, second]) {
         expect(page).not.toMatch(/employ|full-time/i);
         expect(page).not.toContain('Zed');
         expect(page).not.toContain('Nickname');
         expect(page).not.toContain('Bo Chen');
       }
+    });
+
+    it('names the role from the certifications verified on the issue date', async () => {
+      seedInstructor();
+      ctx.subjects.certifications.set(ADA_ID, [
+        { org: 'casi', track: 'regular', level: 2, is_partial: false },
+        { org: 'csia', track: 'regular', level: 3, is_partial: true },
+        { org: 'csia', track: 'park', level: 1, is_partial: false },
+      ]);
+      ctx.subjects.uploads.push(
+        certificationUploadRow({
+          instructor_id: ADA_ID,
+          org: 'casi',
+          verified_level: 2,
+          valid_until: '2027-11-30',
+        }),
+        certificationUploadRow({
+          instructor_id: ADA_ID,
+          org: 'csia',
+          verified_level: 3,
+          valid_until: '2026-01-20',
+        }),
+        certificationUploadRow({
+          instructor_id: ADA_ID,
+          org: 'csia',
+          track: 'park',
+          review_status: 'pending',
+          verified_level: 1,
+        }),
+      );
+      const res = await pdf(december.id).buffer(true).parse(binary).expect(200);
+      const text = (
+        await pdftotext(new Uint8Array(res.body as Buffer))
+      ).replace(/\s+/g, ' ');
+      expect(text).toContain(
+        'Role: Ski instructor, CSIA Level 3 Partial; Snowboard instructor, CASI Level 2',
+      );
+      expect(text).not.toContain('Park');
     });
 
     it('uses a stable statement number per period and instructor', async () => {
@@ -265,7 +306,7 @@ describe('earnings statements (HTTP)', () => {
         ),
       );
       expect(text.replace(/\s+/g, ' ')).toContain(
-        'Gross earnings year to date (2026) $145.50',
+        'Year-to-date gross (2026) $145.50',
       );
     });
 

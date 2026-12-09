@@ -4,6 +4,7 @@ import {
   formatMoney,
   NO_DEDUCTIONS_NOTE,
   renderEarningsStatements,
+  STATEMENT_SUBTITLE,
   STATEMENT_TITLE,
 } from './earnings-statement-pdf';
 import type { EarningsStatement, StatementLine } from './earnings-statements';
@@ -32,6 +33,7 @@ function statement(overrides: Partial<EarningsStatement>): EarningsStatement {
     issueDate: '2026-12-09',
     payeeName: 'Alice Wang',
     payeeEmail: 'alice@example.com',
+    payeeRole: 'Snowboard instructor, CASI Level 2',
     ytdYear: '2026',
     ytdCents: 0,
     ...overrides,
@@ -92,40 +94,58 @@ describe('renderEarningsStatements', () => {
       .filter((page) => page.trim() !== '')
       .map(flat);
 
-    expect(first).toContain('Serendipity Snow Inc.');
-    expect(first).toContain(
+    for (const fragment of [
+      'Serendipity Snow Inc.',
       '3251 Ridgeleigh Heights, Mississauga, Ontario L5M 6S7',
-    );
-    expect(first).toContain(STATEMENT_TITLE);
-    expect(first).toContain(
-      'Payee Email Statement number Issue date Pay period Payment date Currency ' +
-        'Alice Wang alice@example.com SSE-20261116-ABC123 December 9, 2026 ' +
-        'November 16, 2026 to November 29, 2026 December 4, 2026 CAD',
-    );
-    expect(first).toMatch(/Date Description Hours Rate Amount/);
-    expect(first).toMatch(/2026-11-21 Private 90 1\.50 \$40\.00\/h \$60\.00/);
-    expect(first).toMatch(
-      /2026-11-22 Group day 6\.00 \$250\.00\/day \$250\.00/,
-    );
-    expect(first).toContain('Clinic bonus $1,234.00');
-    expect(first).toContain('Gross earnings this period $1,544.00');
-    expect(first).toContain('Income tax / CPP / EI $0.00');
-    expect(first).toContain(NO_DEDUCTIONS_NOTE);
-    expect(first).toContain('Net paid this period $1,544.00');
-    expect(first).toContain('Gross earnings year to date (2026) $1,544.00');
-    expect(first).toContain(
-      'Issued electronically by Serendipity Snow Inc. Statement SSE-20261116-ABC123.',
-    );
-    expect(first).toContain('Page 1 of 1');
+      `${STATEMENT_TITLE} ${STATEMENT_SUBTITLE}`,
+      'PAYEE STATEMENT DETAILS',
+      'Alice Wang',
+      'alice@example.com',
+      'Role: Snowboard instructor, CASI Level 2',
+      'SSE-20261116-ABC123',
+      'Issue date December 9, 2026',
+      'Pay period Nov 16, 2026 to Nov 29, 2026',
+      'Payment date December 4, 2026',
+      'Currency CAD',
+      'DATE DESCRIPTION HOURS RATE AMOUNT',
+      'Nov 21, 2026 Private 90 1.50 $40.00 $60.00',
+      'Nov 22, 2026 Group day 6.00 $250.00/day $250.00',
+      'Clinic bonus $1,234.00',
+      NO_DEDUCTIONS_NOTE,
+      'SUMMARY Gross earnings $1,544.00 Income tax withheld $0.00 CPP contributions $0.00 EI premiums $0.00 Net paid $1,544.00 Year-to-date gross (2026) $1,544.00',
+      'Issued electronically by Serendipity Snow Inc. Statement SSE-20261116-ABC123. Page 1 of 1',
+    ]) {
+      expect(first).toContain(fragment);
+    }
+    expect(first).toMatch(/Total hours .*\b7\.50 SUMMARY/);
 
-    expect(second).toContain(
-      'SSE-20261130-DEF456 December 9, 2026 November 30, 2026 to December 13, 2026 December 18, 2026',
-    );
-    expect(second).toContain('Gross earnings year to date (2026) $1,604.00');
+    for (const fragment of [
+      'SSE-20261130-DEF456',
+      'Pay period Nov 30, 2026 to Dec 13, 2026',
+      'Payment date December 18, 2026',
+      'Statement SSE-20261130-DEF456.',
+      'Page 1 of 1',
+    ]) {
+      expect(second).toContain(fragment);
+    }
+    expect(second).toMatch(/Year-to-date gross \(2026\) .*\$1,604\.00/);
 
     for (const page of [first, second]) {
       expect(page).not.toMatch(/employ|full-time/i);
     }
+  });
+
+  it('wraps a role with several certifications one certification per line', async () => {
+    const bytes = await renderEarningsStatements([
+      statement({
+        payeeRole:
+          'Ski instructor, CSIA Level 3 Partial; Snowboard instructor, CASI Level 2; Ski instructor, CSIA Park Level 1',
+      }),
+    ]);
+    const text = await pdftotext(bytes);
+    expect(text).toContain('Role: Ski instructor, CSIA Level 3 Partial;');
+    expect(text).toContain('Snowboard instructor, CASI Level 2;');
+    expect(text).toContain('Ski instructor, CSIA Park Level 1');
   });
 
   it('continues a long statement on numbered pages with the table header repeated', async () => {
@@ -139,13 +159,14 @@ describe('renderEarningsStatements', () => {
       .split('\f')
       .filter((page) => page.trim() !== '')
       .map(flat);
-    expect(pages).toHaveLength(2);
-    expect(pages[0]).toContain('Page 1 of 2');
-    expect(pages[1]).toContain('Page 2 of 2');
-    expect(pages[1]).toMatch(/Date Description Hours Rate Amount/);
-    expect(pages[1]).toContain(
-      'Issued electronically by Serendipity Snow Inc. Statement SSE-20261116-ABC123.',
-    );
-    expect(pages[1]).toContain('Net paid this period $3,600.00');
+    expect(pages).toHaveLength(3);
+    pages.forEach((page, index) => {
+      expect(page).toContain('DATE DESCRIPTION HOURS RATE AMOUNT');
+      expect(page).toContain(
+        `Issued electronically by Serendipity Snow Inc. Statement SSE-20261116-ABC123. Page ${index + 1} of 3`,
+      );
+    });
+    expect(pages[2]).toContain('Total hours 90.00');
+    expect(pages[2]).toContain('Net paid $3,600.00');
   });
 });

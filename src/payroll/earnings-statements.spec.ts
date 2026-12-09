@@ -1,4 +1,9 @@
-import { paidPeriods, yearToDateCents } from './earnings-statements';
+import {
+  DEFAULT_ROLE,
+  paidPeriods,
+  statementRole,
+  yearToDateCents,
+} from './earnings-statements';
 import type { InstructorLineRow, PayrollPeriodRow } from './payroll.repository';
 
 const INSTRUCTOR = '2d8b6e3a-4c5f-4a7b-8c9d-0e1f2a3b4c5d';
@@ -155,5 +160,21 @@ describe('yearToDateCents', () => {
     expect(later.startsOn).toBe('2025-12-29');
     expect(yearToDateCents(periods, earlier)).toBe(1000);
     expect(yearToDateCents(periods, later)).toBe(3000);
+  });
+});
+
+describe('statementRole', () => {
+  it('reads "Ski and snowboard instructor" without a verified certification', () => {
+    expect(statementRole([])).toBe(DEFAULT_ROLE);
+    expect(DEFAULT_ROLE).toBe('Ski and snowboard instructor');
+  });
+
+  it('names the discipline of each certification, in the given order', () => {
+    expect(
+      statementRole([
+        { discipline: 'ski', label: 'CSIA Level 3' },
+        { discipline: 'snowboard', label: 'CASI Level 2' },
+      ]),
+    ).toBe('Ski instructor, CSIA Level 3; Snowboard instructor, CASI Level 2');
   });
 });

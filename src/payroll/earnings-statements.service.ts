@@ -16,6 +16,7 @@ import { renderEarningsStatements } from './earnings-statement-pdf';
 import {
   type EarningsStatement,
   paidPeriods,
+  statementRole,
   yearToDateCents,
 } from './earnings-statements';
 import { localDate } from './payroll-time';
@@ -110,6 +111,9 @@ export class EarningsStatementsService {
     }
     const issueDate = localDate(this.now());
     const secret = this.letters.referenceSecret();
+    const payeeRole = statementRole(
+      await this.letters.verifiedCertifications(instructor.id, issueDate),
+    );
     const statements: EarningsStatement[] = chosen.map((period) => ({
       ...period,
       number: documentReference(
@@ -122,6 +126,7 @@ export class EarningsStatementsService {
       issueDate,
       payeeName: legalName,
       payeeEmail: instructor.email,
+      payeeRole,
       ytdYear: period.paidOn.slice(0, 4),
       ytdCents: yearToDateCents(periods, period),
     }));

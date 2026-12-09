@@ -1,3 +1,4 @@
+import type { VerifiedCertification } from '../documents/verified-certifications';
 import type { RateUnit } from '../lessons/pay-rates';
 import { localDate } from './payroll-time';
 import type { InstructorLineRow } from './payroll.repository';
@@ -26,8 +27,28 @@ export interface EarningsStatement extends PaidPeriod {
   issueDate: string;
   payeeName: string;
   payeeEmail: string;
+  payeeRole: string;
   ytdYear: string;
   ytdCents: number;
+}
+
+export const DEFAULT_ROLE = 'Ski and snowboard instructor';
+
+export function statementRole(
+  certifications: readonly Pick<
+    VerifiedCertification,
+    'discipline' | 'label'
+  >[],
+): string {
+  if (certifications.length === 0) {
+    return DEFAULT_ROLE;
+  }
+  return certifications
+    .map(
+      (cert) =>
+        `${cert.discipline === 'ski' ? 'Ski' : 'Snowboard'} instructor, ${cert.label}`,
+    )
+    .join('; ');
 }
 
 export const toCents = (amount: number | string): number =>

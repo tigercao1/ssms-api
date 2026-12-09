@@ -43,6 +43,7 @@ export type CertificationUploadWrite = Partial<
     | 'reviewed_at'
     | 'valid_until'
     | 'verified_level'
+    | 'verified_partial'
     | 'expiry_reminder_sent_at'
   >
 >;

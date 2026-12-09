@@ -3,7 +3,6 @@ import {
   type TrainerDiscipline,
 } from '../instructors/cert-display.formatter';
 import {
-  certificationKey,
   certificationState,
   currentUploads,
   isCertificationSatisfied,
@@ -12,7 +11,6 @@ import type {
   CertificationUploadRow,
   CertOrg,
   CertTrack,
-  InstructorCertificationRow,
 } from './documents.types';
 
 export interface VerifiedCertification {
@@ -33,6 +31,7 @@ export type VerifiableUpload = Pick<
   | 'review_status'
   | 'valid_until'
   | 'verified_level'
+  | 'verified_partial'
   | 'inserted_at'
 >;
 
@@ -54,7 +53,6 @@ function byTrackThenLevel(
 }
 
 export function verifiedCertifications(
-  certifications: readonly InstructorCertificationRow[],
   uploads: readonly VerifiableUpload[],
   today: string,
 ): VerifiedCertification[] {
@@ -75,13 +73,7 @@ export function verifiedCertifications(
     ) {
       continue;
     }
-    const isPartial = certifications.some(
-      (cert) =>
-        certificationKey(cert.org, cert.track) ===
-          certificationKey(upload.org, upload.track) &&
-        cert.level === level &&
-        cert.is_partial === true,
-    );
+    const isPartial = upload.verified_partial === true;
     verified.push({
       org: upload.org,
       track: upload.track,

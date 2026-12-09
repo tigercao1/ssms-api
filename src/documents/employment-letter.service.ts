@@ -115,11 +115,8 @@ export class EmploymentLetterService {
     instructorId: string,
     today: string,
   ): Promise<VerifiedCertification[]> {
-    const [certifications, uploads] = await Promise.all([
-      this.subjects.listCertifications(instructorId),
-      this.subjects.listCertificationUploads(instructorId),
-    ]);
-    return verifiedCertifications(certifications, uploads, today);
+    const uploads = await this.subjects.listCertificationUploads(instructorId);
+    return verifiedCertifications(uploads, today);
   }
 
   async generate(authUserId: string): Promise<EmploymentLetterFile> {

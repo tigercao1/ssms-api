@@ -216,6 +216,7 @@ describe('employment letter (HTTP)', () => {
           instructor_id: alice.id,
           org: 'csia',
           verified_level: 3,
+          verified_partial: true,
           valid_until: '2026-10-20',
         }),
         certificationUploadRow({

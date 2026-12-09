@@ -76,6 +76,7 @@ import {
   PrivateStorageClient,
 } from './private-storage.client';
 import { storageKeys } from './storage-keys';
+import { verifiedCertifications } from './verified-certifications';
 
 const anyString: unknown = expect.any(String);
 const messageOf = (res: request.Response) =>
@@ -1161,11 +1162,62 @@ describe('certification uploads over HTTP', () => {
 
     it('records the declared level as verified on approve and clears it on reject', async () => {
       await approve().expect(200);
-      expect(ctx.subjects.uploads[0].verified_level).toBe(2);
+      expect(ctx.subjects.uploads[0]).toMatchObject({
+        verified_level: 2,
+        verified_partial: false,
+      });
 
       await reject().expect(200);
-      expect(ctx.subjects.uploads[0].verified_level).toBeNull();
+      expect(ctx.subjects.uploads[0]).toMatchObject({
+        verified_level: null,
+        verified_partial: null,
+      });
     });
+
+    it('records the declared partial flag on approve and clears it on reject', async () => {
+      ctx.subjects.certifications.set(ctx.instructor.id, [
+        { org: 'csia', track: 'regular', level: 3, is_partial: true },
+      ]);
+      await approve().expect(200);
+      expect(ctx.subjects.uploads[0]).toMatchObject({
+        verified_level: 3,
+        verified_partial: true,
+      });
+
+      await reject().expect(200);
+      expect(ctx.subjects.uploads[0]).toMatchObject({
+        verified_level: null,
+        verified_partial: null,
+      });
+    });
+
+    it.each([
+      [
+        'turns partial off',
+        [{ org: 'csia', track: 'regular', level: 3, is_partial: false }],
+      ],
+      [
+        'raises the level',
+        [{ org: 'csia', track: 'regular', level: 4, is_partial: false }],
+      ],
+      ['deletes the certification', []],
+    ] as const)(
+      'keeps the approved partial label when the profile %s after approval',
+      async (_label, profile) => {
+        ctx.subjects.certifications.set(ctx.instructor.id, [
+          { org: 'csia', track: 'regular', level: 3, is_partial: true },
+        ]);
+        await approve().expect(200);
+
+        ctx.subjects.certifications.set(ctx.instructor.id, [...profile]);
+
+        expect(
+          verifiedCertifications(ctx.subjects.uploads, today()).map(
+            (c) => c.label,
+          ),
+        ).toEqual(['CSIA Level 3 Partial']);
+      },
+    );
 
     it('re-records the declared level when an approved upload is approved again', async () => {
       await approve().expect(200);
@@ -1181,7 +1233,10 @@ describe('certification uploads over HTTP', () => {
     it('verifies no level when the profile no longer lists the certification', async () => {
       ctx.subjects.certifications.set(ctx.instructor.id, []);
       await approve().expect(200);
-      expect(ctx.subjects.uploads[0].verified_level).toBeNull();
+      expect(ctx.subjects.uploads[0]).toMatchObject({
+        verified_level: null,
+        verified_partial: null,
+      });
     });
 
     it('lets a rejected upload be re-saved as rejected, retrying the delete without emailing again', async () => {

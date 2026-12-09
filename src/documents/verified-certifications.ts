@@ -62,6 +62,7 @@ export function verifiedCertifications(
   const verified: VerifiedCertification[] = [];
   for (const upload of current.values()) {
     const level = upload.verified_level;
+    const isPartial = upload.verified_partial;
     const state = certificationState(
       { reviewStatus: upload.review_status, validUntil: upload.valid_until },
       today,
@@ -69,11 +70,11 @@ export function verifiedCertifications(
     if (
       upload.review_status !== 'approved' ||
       level == null ||
+      isPartial == null ||
       !isCertificationSatisfied(state)
     ) {
       continue;
     }
-    const isPartial = upload.verified_partial === true;
     verified.push({
       org: upload.org,
       track: upload.track,

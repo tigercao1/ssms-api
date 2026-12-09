@@ -210,6 +210,7 @@ describe('employment letter (HTTP)', () => {
           instructor_id: alice.id,
           org: 'casi',
           verified_level: 2,
+          verified_partial: false,
           valid_until: '2027-11-30',
         }),
         certificationUploadRow({
@@ -291,6 +292,31 @@ describe('employment letter (HTTP)', () => {
       expect(text).not.toMatch(/holds the following|CASI|CSIA/);
     });
 
+    it('leaves out an approval with no recorded partial flag', async () => {
+      const alice = ctx.subjects.seedInstructor({
+        auth_user_id: INSTRUCTOR_USER_ID,
+        first_name: 'Alice',
+        last_name: 'Wang',
+      });
+      ctx.subjects.uploads.push(
+        certificationUploadRow({
+          instructor_id: alice.id,
+          org: 'csia',
+          verified_level: 3,
+          verified_partial: null,
+          valid_until: '2027-11-30',
+        }),
+      );
+
+      const status = await ctx
+        .http()
+        .get('/me/employment-letter')
+        .set('Authorization', INSTRUCTOR_AUTH)
+        .expect(200);
+      expect(status.body).toMatchObject({ certifications: [] });
+      expect(await letterText()).not.toMatch(/holds the following|CSIA/);
+    });
+
     it('lists a single certification in the singular', async () => {
       const alice = ctx.subjects.seedInstructor({
         auth_user_id: INSTRUCTOR_USER_ID,
@@ -302,6 +328,7 @@ describe('employment letter (HTTP)', () => {
           instructor_id: alice.id,
           org: 'casi',
           verified_level: 2,
+          verified_partial: false,
           valid_until: '2027-11-30',
         }),
       );

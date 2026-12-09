@@ -1219,6 +1219,30 @@ describe('certification uploads over HTTP', () => {
       },
     );
 
+    it('lists a legacy approval without a partial flag only after it is approved again', async () => {
+      Object.assign(ctx.subjects.uploads[0], {
+        review_status: 'approved',
+        verified_level: 3,
+        verified_partial: null,
+      });
+      ctx.subjects.certifications.set(ctx.instructor.id, [
+        { org: 'csia', track: 'regular', level: 3, is_partial: true },
+      ]);
+      expect(verifiedCertifications(ctx.subjects.uploads, today())).toEqual([]);
+
+      await approve().expect(200);
+
+      expect(ctx.subjects.uploads[0]).toMatchObject({
+        verified_level: 3,
+        verified_partial: true,
+      });
+      expect(
+        verifiedCertifications(ctx.subjects.uploads, today()).map(
+          (c) => c.label,
+        ),
+      ).toEqual(['CSIA Level 3 Partial']);
+    });
+
     it('re-records the declared level when an approved upload is approved again', async () => {
       await approve().expect(200);
       ctx.subjects.certifications.set(ctx.instructor.id, [

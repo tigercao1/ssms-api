@@ -50,6 +50,7 @@ describe('verifiedCertifications', () => {
     ['rejected', { review_status: 'rejected' as const }],
     ['expired', { valid_until: '2026-12-08' }],
     ['missing a verified level', { verified_level: null }],
+    ['missing a recorded partial flag', { verified_partial: null }],
   ])('leaves out an upload that is %s', (_label, overrides) => {
     expect(verifiedCertifications([upload(overrides)], TODAY)).toEqual([]);
   });
@@ -73,15 +74,6 @@ describe('verifiedCertifications', () => {
     ).toMatchObject([
       { label: 'CSIA Level 3 Partial', isPartial: true, discipline: 'ski' },
     ]);
-  });
-
-  it('prints a level without a recorded partial flag as full', () => {
-    expect(
-      verifiedCertifications(
-        [upload({ org: 'csia', verified_level: 3, verified_partial: null })],
-        TODAY,
-      ).map((c) => c.label),
-    ).toEqual(['CSIA Level 3']);
   });
 
   it('puts the regular track first, then the highest level', () => {

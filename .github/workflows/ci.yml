@@ -177,6 +177,9 @@ jobs:
       - name: Certification upload reviews checks
         run: psql -v ON_ERROR_STOP=1 -f supabase/ci/certification_upload_reviews_checks.sql
 
+      - name: Certification upload verified partial checks
+        run: psql -v ON_ERROR_STOP=1 -f supabase/ci/certification_upload_verified_partial_checks.sql
+
       - name: Admin API token checks
         run: psql -v ON_ERROR_STOP=1 -f supabase/ci/admin_api_tokens_checks.sql
 

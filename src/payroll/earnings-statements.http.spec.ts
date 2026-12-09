@@ -254,6 +254,7 @@ describe('earnings statements (HTTP)', () => {
           instructor_id: ADA_ID,
           org: 'csia',
           verified_level: 3,
+          verified_partial: true,
           valid_until: '2026-01-20',
         }),
         certificationUploadRow({

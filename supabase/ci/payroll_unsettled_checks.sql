@@ -254,7 +254,7 @@ select ('66666666-6666-4666-8666-66666666660' || s.period)::uuid,
  where s.lesson is not null;
 
 update payroll_periods
-   set status = 'finalized', finalized_at = now()
+   set status = 'finalized', finalized_at = now(), paid_on = current_date
  where id in ('66666666-6666-4666-8666-666666666601', '66666666-6666-4666-8666-666666666602',
               '66666666-6666-4666-8666-666666666604');
 

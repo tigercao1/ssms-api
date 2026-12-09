@@ -150,6 +150,7 @@ import { SignatureLookupsService } from './signature-lookups.service';
     DocumentAssignmentsRepository,
     DocumentAssignmentsService,
     MeDocumentsService,
+    EmploymentLetterService,
     DocumentOnboardingService,
     CertificationExpiryService,
     DocumentRemindersService,

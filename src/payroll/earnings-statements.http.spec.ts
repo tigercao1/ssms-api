@@ -1,0 +1,339 @@
+import { PDFDocument } from '@cantoo/pdf-lib';
+import { ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import {
+  INSTRUCTOR_AUTH,
+  INSTRUCTOR_USER_ID,
+  InMemoryDocumentSubjectsRepository,
+  startDocumentsApp,
+  UNVERIFIED_AUTH,
+} from '../../test/helpers/documents-fakes';
+import {
+  ADA_ID,
+  BO_ID,
+  InMemoryPayrollRepository,
+} from '../../test/helpers/payroll-fakes';
+import { pdftotext } from '../../test/helpers/pdf-render';
+import { recordingAudit } from '../../test/helpers/public-pages-fakes';
+import {
+  seasonsProviders,
+  seasonsRepo,
+} from '../../test/helpers/seasons-fakes';
+import { AuditService } from '../audit/audit.service';
+import { DocumentSubjectsRepository } from '../documents/document-subjects.repository';
+import {
+  EMPLOYMENT_LETTER_FLAG,
+  EmploymentLetterService,
+  REFERENCE_SECRET,
+} from '../documents/employment-letter.service';
+import { PdfWorkQueue } from '../documents/pdf-work-queue';
+import {
+  EARNINGS_STATEMENTS_DISABLED,
+  EARNINGS_STATEMENTS_LEGAL_NAME_REQUIRED,
+  EARNINGS_STATEMENTS_NOT_ELIGIBLE,
+  EarningsStatementsService,
+  type EarningsStatementsResponse,
+  STATEMENT_PERIOD_NOT_FOUND,
+} from './earnings-statements.service';
+import { MeEarningsStatementsController } from './me-earnings-statements.controller';
+import { addDays } from './payroll-time';
+import { PayrollRepository } from './payroll.repository';
+import { PAYROLL_CLOCK, PayrollService } from './payroll.service';
+
+jest.setTimeout(30_000);
+
+const NOW = '2026-01-20T17:00:00Z';
+const ACTOR = { userId: null };
+const UNKNOWN_ID = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b';
+
+const binary = (
+  res: request.Response,
+  done: (err: Error | null, body: Buffer) => void,
+) => {
+  const chunks: Buffer[] = [];
+  res.on('data', (chunk: Buffer) => chunks.push(chunk));
+  res.on('end', () => done(null, Buffer.concat(chunks)));
+};
+
+async function build(env: Record<string, string>) {
+  const repo = new InMemoryPayrollRepository();
+  const subjects = new InMemoryDocumentSubjectsRepository();
+  const app = await startDocumentsApp(
+    Test.createTestingModule({
+      controllers: [MeEarningsStatementsController],
+      providers: [
+        EarningsStatementsService,
+        EmploymentLetterService,
+        PayrollService,
+        PdfWorkQueue,
+        ...seasonsProviders(seasonsRepo('2025/26', '2026/27')),
+        { provide: PayrollRepository, useValue: repo },
+        { provide: DocumentSubjectsRepository, useValue: subjects },
+        { provide: AuditService, useValue: recordingAudit() },
+        { provide: PAYROLL_CLOCK, useValue: () => new Date(NOW) },
+        {
+          provide: ConfigService,
+          useValue: {
+            get: (key: string) => env[key],
+            getOrThrow: (key: string) => env[key],
+          },
+        },
+      ],
+    }),
+  );
+  return { app, repo, subjects, payroll: app.get(PayrollService) };
+}
+
+describe('earnings statements (HTTP)', () => {
+  let ctx: Awaited<ReturnType<typeof build>>;
+  const http = () => request(ctx.app.getHttpServer());
+  const list = () =>
+    http().get('/me/earnings-statements').set('Authorization', INSTRUCTOR_AUTH);
+  const pdf = (periods: string) =>
+    http()
+      .get(`/me/earnings-statements/statement.pdf?periods=${periods}`)
+      .set('Authorization', INSTRUCTOR_AUTH);
+
+  const finalize = async (startsOn: string, paidOn: string) => {
+    const [period] = await ctx.repo.ensurePeriods([
+      { starts_on: startsOn, ends_on: addDays(startsOn, 13) },
+    ]);
+    await ctx.payroll.finalize(period.id, { paidOn }, ACTOR);
+    return period;
+  };
+
+  const seedInstructor = (overrides: object = {}) =>
+    ctx.subjects.seedInstructor({
+      id: ADA_ID,
+      auth_user_id: INSTRUCTOR_USER_ID,
+      email: 'ada@example.com',
+      first_name: 'Ada',
+      last_name: 'Lin',
+      ...overrides,
+    });
+
+  afterEach(async () => {
+    await ctx.app.close();
+  });
+
+  describe('with the flag off', () => {
+    beforeEach(async () => {
+      ctx = await build({});
+      seedInstructor();
+    });
+
+    it('reports the feature as disabled and does not render', async () => {
+      expect((await list().expect(200)).body).toEqual({
+        state: 'disabled',
+        periods: [],
+      });
+      const res = await pdf(UNKNOWN_ID).expect(404);
+      expect(res.body).toMatchObject({ message: EARNINGS_STATEMENTS_DISABLED });
+    });
+  });
+
+  describe('with the flag on', () => {
+    let december: { id: string };
+    let january: { id: string };
+    let open: { id: string };
+
+    beforeEach(async () => {
+      ctx = await build({
+        [EMPLOYMENT_LETTER_FLAG]: 'true',
+        [REFERENCE_SECRET]: 'reference-secret',
+      });
+      ctx.repo.addRate({ hourlyRate: 40, from: '2025-01-01' });
+      const customers: [string, string][] = [['Zed', 'Customer']];
+      ctx.repo.addClass({ startsAt: '2025-12-20T15:00:00Z', customers });
+      ctx.repo.addClass({ startsAt: '2026-01-05T15:00:00Z', customers });
+      ctx.repo.addClass({
+        startsAt: '2026-01-06T15:00:00Z',
+        instructorId: BO_ID,
+      });
+      ctx.repo.addClass({ startsAt: '2026-01-14T15:00:00Z' });
+      december = await finalize('2025-12-15', '2025-12-31');
+      [january] = await ctx.repo.ensurePeriods([
+        { starts_on: '2025-12-29', ends_on: '2026-01-11' },
+      ]);
+      await ctx.payroll.addAdjustment(
+        january.id,
+        { instructorId: ADA_ID, description: 'Clinic bonus', amount: 25.5 },
+        ACTOR,
+      );
+      january = await finalize('2025-12-29', '2026-01-16');
+      [open] = await ctx.repo.ensurePeriods([
+        { starts_on: '2026-01-12', ends_on: '2026-01-25' },
+      ]);
+    });
+
+    it('lists the instructor’s paid periods, newest first, with gross from stored amounts', async () => {
+      seedInstructor();
+      ctx.repo.lineRows.find(
+        (l) => l.period_id === december.id && l.instructor_id === ADA_ID,
+      )!.amount = '61.10';
+      const body = (await list().expect(200))
+        .body as EarningsStatementsResponse;
+      expect(body).toEqual({
+        state: 'ready',
+        periods: [
+          {
+            id: january.id,
+            startsOn: '2025-12-29',
+            endsOn: '2026-01-11',
+            paidOn: '2026-01-16',
+            gross: 85.5,
+            currency: 'CAD',
+          },
+          {
+            id: december.id,
+            startsOn: '2025-12-15',
+            endsOn: '2025-12-28',
+            paidOn: '2025-12-31',
+            gross: 61.1,
+            currency: 'CAD',
+          },
+        ],
+      });
+    });
+
+    it('renders one statement per chosen period with the year-to-date of its payment year', async () => {
+      seedInstructor({ display_name_en: 'Ada Nickname' });
+      const res = await pdf(`${january.id},${december.id}`)
+        .buffer(true)
+        .parse(binary)
+        .expect(200);
+      expect(res.headers['content-type']).toBe('application/pdf');
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.headers['content-disposition']).toBe(
+        'attachment; filename="earnings-statement-2025-12-15_2026-01-11.pdf"',
+      );
+      const bytes = new Uint8Array(res.body as Buffer);
+      expect((await PDFDocument.load(bytes)).getPageCount()).toBe(2);
+      const [first, second] = (await pdftotext(bytes))
+        .split('\f')
+        .filter((page) => page.trim() !== '')
+        .map((page) => page.replace(/\s+/g, ' '));
+      expect(first).toContain('Ada Lin ada@example.com SSE-20251215-');
+      expect(first).toContain('January 20, 2026');
+      expect(first).toContain('December 15, 2025 to December 28, 2025');
+      expect(first).toContain('Gross earnings year to date (2025) $60.00');
+      expect(second).toContain('December 29, 2025 to January 11, 2026');
+      expect(second).toContain('January 16, 2026');
+      expect(second).toContain('Clinic bonus $25.50');
+      expect(second).toContain('Gross earnings this period $85.50');
+      expect(second).toContain('Income tax / CPP / EI $0.00');
+      expect(second).toContain('Net paid this period $85.50');
+      expect(second).toContain('Gross earnings year to date (2026) $85.50');
+      for (const page of [first, second]) {
+        expect(page).not.toMatch(/employ|full-time/i);
+        expect(page).not.toContain('Zed');
+        expect(page).not.toContain('Nickname');
+        expect(page).not.toContain('Bo Chen');
+      }
+    });
+
+    it('uses a stable statement number per period and instructor', async () => {
+      seedInstructor();
+      const number = async () =>
+        /(SSE-20251215-[0-9A-F]{6})/.exec(
+          await pdftotext(
+            new Uint8Array(
+              (await pdf(december.id).buffer(true).parse(binary).expect(200))
+                .body as Buffer,
+            ),
+          ),
+        )?.[1];
+      const first = await number();
+      expect(first).toBeDefined();
+      expect(await number()).toBe(first);
+    });
+
+    it('follows an admin change to the payment date', async () => {
+      seedInstructor();
+      await ctx.payroll.updatePaidOn(december.id, '2026-01-02', ACTOR);
+      const body = (await list().expect(200))
+        .body as EarningsStatementsResponse;
+      expect(body.periods.map((p) => [p.id, p.paidOn])).toEqual([
+        [january.id, '2026-01-16'],
+        [december.id, '2026-01-02'],
+      ]);
+      const text = await pdftotext(
+        new Uint8Array(
+          (await pdf(january.id).buffer(true).parse(binary).expect(200))
+            .body as Buffer,
+        ),
+      );
+      expect(text.replace(/\s+/g, ' ')).toContain(
+        'Gross earnings year to date (2026) $145.50',
+      );
+    });
+
+    it.each([
+      ['no periods', ''],
+      ['a malformed id', 'not-a-uuid'],
+      [
+        'more than 26 periods',
+        Array.from(
+          { length: 27 },
+          (_, i) => `5e6f7a8b-9c0d-4e1f-8a2b-${String(i).padStart(12, '0')}`,
+        ).join(','),
+      ],
+    ])('rejects %s', async (_label, periods) => {
+      seedInstructor();
+      await pdf(periods).expect(400);
+    });
+
+    it('refuses periods that are open, unknown or have nothing for this instructor', async () => {
+      seedInstructor();
+      await ctx.payroll.reopen(january.id, ACTOR);
+      for (const id of [open.id, UNKNOWN_ID, january.id]) {
+        const res = await pdf(`${december.id},${id}`).expect(404);
+        expect(res.body).toMatchObject({ message: STATEMENT_PERIOD_NOT_FOUND });
+      }
+      ctx.subjects.instructors.clear();
+      ctx.subjects.seedInstructor({
+        id: BO_ID,
+        auth_user_id: INSTRUCTOR_USER_ID,
+        first_name: 'Bo',
+        last_name: 'Chen',
+      });
+      await pdf(december.id).expect(404);
+    });
+
+    it.each([
+      ['pending', { approval_status: 'pending' }, 403, 'not_eligible'],
+      ['deactivated', { is_active: false }, 403, 'not_eligible'],
+      ['missing a legal name', { last_name: null }, 409, 'legal_name_missing'],
+    ] as const)(
+      'refuses an instructor who is %s',
+      async (_label, overrides, status, state) => {
+        seedInstructor(overrides);
+        expect((await list().expect(200)).body).toEqual({
+          state,
+          periods: [],
+        });
+        const res = await pdf(december.id).expect(status);
+        expect(res.body).toMatchObject({
+          message:
+            status === 403
+              ? EARNINGS_STATEMENTS_NOT_ELIGIBLE
+              : EARNINGS_STATEMENTS_LEGAL_NAME_REQUIRED,
+        });
+      },
+    );
+
+    it('requires a verified email and a token', async () => {
+      seedInstructor();
+      await http()
+        .get('/me/earnings-statements')
+        .set('Authorization', UNVERIFIED_AUTH)
+        .expect(403);
+      await http()
+        .get(`/me/earnings-statements/statement.pdf?periods=${december.id}`)
+        .set('Authorization', UNVERIFIED_AUTH)
+        .expect(403);
+      await http().get('/me/earnings-statements').expect(401);
+    });
+  });
+});

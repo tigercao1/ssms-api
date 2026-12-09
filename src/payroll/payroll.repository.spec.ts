@@ -34,11 +34,19 @@ describe('SupabasePayrollRepository', () => {
     const { client, calls } = recordingPayrollSupabase();
     const repo = new SupabasePayrollRepository(client);
     await repo.setAnchor('2025-12-22', ID);
-    await repo.finalize(ID, [], ID);
+    await repo.finalize(ID, [], ID, '2026-01-12');
     await repo.reopen(ID);
     expect(calls.map((c) => [c.target, c.ops[0][1]])).toEqual([
       ['rpc:payroll_set_anchor', { p_anchor: '2025-12-22', p_actor: ID }],
-      ['rpc:payroll_finalize', { p_period_id: ID, p_lines: [], p_actor: ID }],
+      [
+        'rpc:payroll_finalize',
+        {
+          p_period_id: ID,
+          p_lines: [],
+          p_actor: ID,
+          p_paid_on: '2026-01-12',
+        },
+      ],
       ['rpc:payroll_reopen', { p_period_id: ID }],
     ]);
   });
@@ -51,7 +59,7 @@ describe('SupabasePayrollRepository', () => {
     });
     const repo = new SupabasePayrollRepository(client);
     for (const call of [
-      () => repo.finalize(ID, [], null),
+      () => repo.finalize(ID, [], null, '2026-01-12'),
       () => repo.reopen(ID),
       () => repo.setAnchor('2025-12-22', null),
     ]) {
@@ -60,6 +68,26 @@ describe('SupabasePayrollRepository', () => {
         code: '55000',
       });
     }
+  });
+
+  it('sets the payment date only on a finalized period', async () => {
+    const row = { id: ID, paid_on: '2026-01-12' };
+    const { client, calls } = recordingPayrollSupabase({
+      payroll_periods: [ok(row), ok(null), fail],
+    });
+    const repo = new SupabasePayrollRepository(client);
+    await expect(repo.setPaidOn(ID, '2026-01-12')).resolves.toEqual(row);
+    await expect(repo.setPaidOn(ID, '2026-01-12')).resolves.toBeNull();
+    await expect(repo.setPaidOn(ID, '2026-01-12')).rejects.toMatchObject({
+      constructor: DatabaseError,
+    });
+    expect(calls[0].ops).toEqual([
+      ['update', { paid_on: '2026-01-12' }],
+      ['eq', 'id', ID],
+      ['eq', 'status', 'finalized'],
+      ['select', PAYROLL_PERIOD_COLUMNS],
+      ['maybeSingle'],
+    ]);
   });
 
   it('upserts periods without overwriting and reads them back in order', async () => {

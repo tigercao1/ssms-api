@@ -82,7 +82,7 @@ const LONG_DATE = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'UTC',
 });
 
-function longDate(isoDate: string): string {
+export function longDate(isoDate: string): string {
   return LONG_DATE.format(new Date(`${isoDate}T00:00:00Z`));
 }
 
@@ -178,6 +178,10 @@ export class EmploymentLetterService {
     return verifiedCertifications(uploads, today);
   }
 
+  referenceSecret(): string {
+    return this.config.getOrThrow<string>(REFERENCE_SECRET);
+  }
+
   async generate(authUserId: string): Promise<EmploymentLetterFile> {
     const eligibility = await this.eligibility(authUserId);
     switch (eligibility.state) {
@@ -197,7 +201,7 @@ export class EmploymentLetterService {
       this.signature(),
     ]);
     const reference = documentReference(
-      this.config.getOrThrow<string>(REFERENCE_SECRET),
+      this.referenceSecret(),
       'SSL',
       today,
       instructor.id,

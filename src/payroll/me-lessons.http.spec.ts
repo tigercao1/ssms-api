@@ -89,7 +89,11 @@ describe('GET /me/lessons', () => {
     const [period] = await ctx.repo.ensurePeriods([
       { starts_on: date, ends_on: addDays(date, 13) },
     ]);
-    await ctx.payroll.finalize(period.id, { acceptZeroRate }, ACTOR);
+    await ctx.payroll.finalize(
+      period.id,
+      { acceptZeroRate, paidOn: period.ends_on },
+      ACTOR,
+    );
     return period;
   };
 
@@ -558,7 +562,7 @@ describe('GET /me/lessons', () => {
         { instructorId: ADA_ID, description: 'Advance', amount: -12.5 },
         ACTOR,
       );
-      await ctx.payroll.finalize(other.id, {}, ACTOR);
+      await ctx.payroll.finalize(other.id, { paidOn: other.ends_on }, ACTOR);
       const { periods } = await mine();
       expect(periods).toEqual([
         {
@@ -798,7 +802,7 @@ describe('GET /me/lessons', () => {
         cls.status = 'cancelled';
         await finalize('2026-01-12');
         await ctx.payroll.reopen(paid.id, ACTOR);
-        await ctx.payroll.finalize(paid.id, {}, ACTOR);
+        await ctx.payroll.finalize(paid.id, { paidOn: paid.ends_on }, ACTOR);
         await ctx.repo.ensurePeriods([
           { starts_on: '2026-01-26', ends_on: '2026-02-08' },
         ]);

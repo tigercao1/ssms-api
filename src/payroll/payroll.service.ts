@@ -68,7 +68,7 @@ export const ANCHOR_HAS_ADJUSTMENTS =
 export const ADJUSTMENT_NOT_FOUND = 'Adjustment not found';
 export const INSTRUCTOR_NOT_FOUND = 'Instructor not found';
 export const PAID_BEFORE_PERIOD_END =
-  'The payment date cannot be before the last day of the period';
+  'The payment date cannot be before the last day of the period. Choose a payment date on or after the end date.';
 
 const PG_PREREQUISITE_STATE = '55000';
 const PG_NO_DATA_FOUND = 'P0002';
@@ -487,9 +487,7 @@ export class PayrollService {
       throw new ConflictException(PERIOD_FINALIZED);
     }
     const paidOn = dto.paidOn ?? this.today();
-    if (dto.paidOn !== undefined) {
-      this.assertPaidAfterPeriod(live.period.endsOn, dto.paidOn);
-    }
+    this.assertPaidAfterPeriod(live.period.endsOn, paidOn);
     if (live.needsRateCount > 0 && dto.acceptZeroRate !== true) {
       throw new ConflictException({
         statusCode: 409,

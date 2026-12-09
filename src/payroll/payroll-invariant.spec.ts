@@ -445,7 +445,11 @@ class Model {
   }
 
   async finalize(period: PayrollPeriodRow) {
-    await this.service.finalize(period.id, { acceptZeroRate: true }, ACTOR);
+    await this.service.finalize(
+      period.id,
+      { acceptZeroRate: true, paidOn: period.ends_on },
+      ACTOR,
+    );
     this.syncPaidAt();
     this.log.push(`finalize ${period.starts_on}`);
   }

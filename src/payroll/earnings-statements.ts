@@ -18,6 +18,7 @@ export interface PaidPeriod {
   endsOn: string;
   paidOn: string;
   currency: string;
+  hasOtherCurrency: boolean;
   grossCents: number;
   lines: StatementLine[];
 }
@@ -33,6 +34,7 @@ export interface EarningsStatement extends PaidPeriod {
 }
 
 export const DEFAULT_ROLE = 'Ski and snowboard instructor';
+export const STATEMENT_CURRENCY = 'CAD';
 
 export function statementRole(
   certifications: readonly Pick<
@@ -100,13 +102,17 @@ export function paidPeriods(rows: InstructorLineRow[]): PaidPeriod[] {
       const period = periodRows[0].period as NonNullable<
         InstructorLineRow['period']
       >;
-      const lines = [...periodRows].sort(byLine).map(toStatementLine);
+      const statementRows = periodRows.filter(
+        (row) => row.currency === STATEMENT_CURRENCY,
+      );
+      const lines = statementRows.sort(byLine).map(toStatementLine);
       return {
         id: period.id,
         startsOn: period.starts_on,
         endsOn: period.ends_on,
         paidOn: period.paid_on as string,
-        currency: periodRows[0].currency,
+        currency: STATEMENT_CURRENCY,
+        hasOtherCurrency: statementRows.length < periodRows.length,
         grossCents: lines.reduce((sum, line) => sum + line.amountCents, 0),
         lines,
       };

@@ -27,6 +27,7 @@ function statement(overrides: Partial<EarningsStatement>): EarningsStatement {
     endsOn: '2026-11-29',
     paidOn: '2026-12-04',
     currency: 'CAD',
+    hasOtherCurrency: false,
     grossCents: 0,
     lines: [],
     number: 'SSE-20261116-ABC123',

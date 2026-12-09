@@ -133,6 +133,33 @@ describe('paidPeriods', () => {
       },
     ]);
   });
+
+  it('flags a period with a line in another currency and keeps only its CAD lines', () => {
+    const cad = period('2025-12-15', '2026-01-02');
+    const mixed = period('2025-12-29', '2026-01-16');
+    const periods = paidPeriods([
+      line(cad),
+      line(mixed, { amount: '100.00' }),
+      line(mixed, {
+        kind: 'adjustment',
+        class_id: null,
+        currency: 'USD',
+        amount: '50.00',
+      }),
+    ]);
+    expect(
+      periods.map((p) => [
+        p.id,
+        p.currency,
+        p.hasOtherCurrency,
+        p.grossCents,
+        p.lines.length,
+      ]),
+    ).toEqual([
+      [mixed.id, 'CAD', true, 10000, 1],
+      [cad.id, 'CAD', false, 6000, 1],
+    ]);
+  });
 });
 
 describe('yearToDateCents', () => {
@@ -149,6 +176,20 @@ describe('yearToDateCents', () => {
     expect(yearToDateCents(periods, byStart('2025-12-15'))).toBe(1000);
     expect(yearToDateCents(periods, byStart('2025-12-29'))).toBe(3000);
     expect(yearToDateCents(periods, byStart('2026-01-12'))).toBe(7000);
+  });
+
+  it('sums only CAD lines when another period was paid in another currency', () => {
+    const periods = paidPeriods([
+      line(period('2025-12-15', '2026-01-02'), { amount: '10.00' }),
+      line(period('2025-12-29', '2026-01-16'), {
+        currency: 'USD',
+        amount: '500.00',
+      }),
+      line(period('2026-01-12', '2026-01-30'), { amount: '40.00' }),
+    ]);
+    const byStart = (startsOn: string) =>
+      periods.find((p) => p.startsOn === startsOn)!;
+    expect(yearToDateCents(periods, byStart('2026-01-12'))).toBe(5000);
   });
 
   it('orders periods paid on the same day by their start date', () => {

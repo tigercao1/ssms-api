@@ -35,6 +35,7 @@ import {
   EARNINGS_STATEMENTS_NOT_ELIGIBLE,
   EarningsStatementsService,
   type EarningsStatementsResponse,
+  STATEMENT_OTHER_CURRENCY,
   STATEMENT_PERIOD_NOT_FOUND,
 } from './earnings-statements.service';
 import { MeEarningsStatementsController } from './me-earnings-statements.controller';
@@ -324,6 +325,51 @@ describe('earnings statements (HTTP)', () => {
     ])('rejects %s', async (_label, periods) => {
       seedInstructor();
       await pdf(periods).expect(400);
+    });
+
+    it('leaves out and refuses periods with earnings in another currency, and keeps them out of the year to date', async () => {
+      seedInstructor();
+      const [usdOnly] = await ctx.repo.ensurePeriods([
+        { starts_on: '2025-12-01', ends_on: '2025-12-14' },
+      ]);
+      await ctx.payroll.addAdjustment(
+        usdOnly.id,
+        {
+          instructorId: ADA_ID,
+          description: 'US clinic',
+          amount: 500,
+          currency: 'USD',
+        },
+        ACTOR,
+      );
+      await ctx.payroll.finalize(usdOnly.id, { paidOn: '2026-01-02' }, ACTOR);
+      for (const [currency, amount] of [
+        ['CAD', 100],
+        ['USD', 50],
+      ] as const) {
+        await ctx.payroll.addAdjustment(
+          open.id,
+          { instructorId: ADA_ID, description: 'Bonus', amount, currency },
+          ACTOR,
+        );
+      }
+      await ctx.payroll.finalize(open.id, { paidOn: '2026-01-30' }, ACTOR);
+
+      const body = (await list().expect(200))
+        .body as EarningsStatementsResponse;
+      expect(body.periods.map((p) => p.id)).toEqual([january.id, december.id]);
+      for (const ids of [open.id, usdOnly.id, `${january.id},${open.id}`]) {
+        const refused = await pdf(ids).expect(409);
+        expect(refused.body).toMatchObject({
+          message: STATEMENT_OTHER_CURRENCY,
+        });
+      }
+      const res = await pdf(january.id).buffer(true).parse(binary).expect(200);
+      const text = (
+        await pdftotext(new Uint8Array(res.body as Buffer))
+      ).replace(/\s+/g, ' ');
+      expect(text).toContain('Year-to-date gross (2026) $85.50');
+      expect(text).not.toContain('US clinic');
     });
 
     it('refuses periods that are open, unknown or have nothing for this instructor', async () => {

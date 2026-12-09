@@ -31,6 +31,8 @@ export const EARNINGS_STATEMENTS_LEGAL_NAME_REQUIRED =
   'Add your legal first and last name to your profile to get an earnings statement';
 export const STATEMENT_PERIOD_NOT_FOUND =
   'No paid earnings found for one or more of these pay periods';
+export const STATEMENT_OTHER_CURRENCY =
+  'Earnings statements are issued in CAD only, and one or more of these pay periods include earnings in another currency';
 
 export interface EarningsStatementPeriod {
   id: string;
@@ -74,14 +76,16 @@ export class EarningsStatementsService {
     );
     return {
       state: 'ready',
-      periods: periods.map((period) => ({
-        id: period.id,
-        startsOn: period.startsOn,
-        endsOn: period.endsOn,
-        paidOn: period.paidOn,
-        gross: period.grossCents / 100,
-        currency: period.currency,
-      })),
+      periods: periods
+        .filter((period) => !period.hasOtherCurrency)
+        .map((period) => ({
+          id: period.id,
+          startsOn: period.startsOn,
+          endsOn: period.endsOn,
+          paidOn: period.paidOn,
+          gross: period.grossCents / 100,
+          currency: period.currency,
+        })),
     };
   }
 
@@ -108,6 +112,9 @@ export class EarningsStatementsService {
       .sort((a, b) => a.startsOn.localeCompare(b.startsOn));
     if (chosen.length !== wanted.size) {
       throw new NotFoundException(STATEMENT_PERIOD_NOT_FOUND);
+    }
+    if (chosen.some((period) => period.hasOtherCurrency)) {
+      throw new ConflictException(STATEMENT_OTHER_CURRENCY);
     }
     const issueDate = localDate(this.now());
     const secret = this.letters.referenceSecret();

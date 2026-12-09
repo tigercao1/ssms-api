@@ -97,6 +97,7 @@ describe('renderEarningsStatements', () => {
     for (const fragment of [
       'Serendipity Snow Inc.',
       '3251 Ridgeleigh Heights, Mississauga, Ontario L5M 6S7',
+      'Business Number 749052213',
       `${STATEMENT_TITLE} ${STATEMENT_SUBTITLE}`,
       'PAYEE STATEMENT DETAILS',
       'Alice Wang',

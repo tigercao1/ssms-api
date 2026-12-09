@@ -6,7 +6,9 @@ import {
   certificationUploadRow,
   INSTRUCTOR_AUTH,
   INSTRUCTOR_USER_ID,
+  InMemoryDocumentAssignmentsRepository,
   InMemoryDocumentSubjectsRepository,
+  InMemoryDocumentTemplatesRepository,
   startDocumentsApp,
   UNVERIFIED_AUTH,
 } from '../../test/helpers/documents-fakes';
@@ -22,12 +24,17 @@ import {
   seasonsRepo,
 } from '../../test/helpers/seasons-fakes';
 import { AuditService } from '../audit/audit.service';
+import { DocumentAssignmentsRepository } from '../documents/document-assignments.repository';
 import { DocumentSubjectsRepository } from '../documents/document-subjects.repository';
+import { DocumentTemplatesRepository } from '../documents/document-templates.repository';
+import type { CertificationUploadRow } from '../documents/documents.types';
 import {
   EMPLOYMENT_LETTER_FLAG,
   EmploymentLetterService,
+  ONBOARDING_INCOMPLETE,
   REFERENCE_SECRET,
 } from '../documents/employment-letter.service';
+import { MeDocumentsService } from '../documents/me-documents.service';
 import { PdfWorkQueue } from '../documents/pdf-work-queue';
 import {
   EARNINGS_STATEMENTS_DISABLED,
@@ -61,17 +68,28 @@ const binary = (
 async function build(env: Record<string, string>) {
   const repo = new InMemoryPayrollRepository();
   const subjects = new InMemoryDocumentSubjectsRepository();
+  const templates = new InMemoryDocumentTemplatesRepository();
+  const assignments = new InMemoryDocumentAssignmentsRepository(
+    templates,
+    subjects,
+  );
   const app = await startDocumentsApp(
     Test.createTestingModule({
       controllers: [MeEarningsStatementsController],
       providers: [
         EarningsStatementsService,
         EmploymentLetterService,
+        MeDocumentsService,
         PayrollService,
         PdfWorkQueue,
-        ...seasonsProviders(seasonsRepo('2025/26', '2026/27')),
+        ...seasonsProviders(
+          seasonsRepo('2025/26', '2026/27'),
+          () => new Date(NOW),
+        ),
         { provide: PayrollRepository, useValue: repo },
         { provide: DocumentSubjectsRepository, useValue: subjects },
+        { provide: DocumentTemplatesRepository, useValue: templates },
+        { provide: DocumentAssignmentsRepository, useValue: assignments },
         { provide: AuditService, useValue: recordingAudit() },
         { provide: PAYROLL_CLOCK, useValue: () => new Date(NOW) },
         {
@@ -84,7 +102,14 @@ async function build(env: Record<string, string>) {
       ],
     }),
   );
-  return { app, repo, subjects, payroll: app.get(PayrollService) };
+  return {
+    app,
+    repo,
+    subjects,
+    templates,
+    assignments,
+    payroll: app.get(PayrollService),
+  };
 }
 
 describe('earnings statements (HTTP)', () => {
@@ -105,8 +130,18 @@ describe('earnings statements (HTTP)', () => {
     return period;
   };
 
-  const seedInstructor = (overrides: object = {}) =>
-    ctx.subjects.seedInstructor({
+  const assign = (status: 'assigned' | 'completed', required = true) =>
+    ctx.assignments.seed({
+      template_id: ctx.templates.seed({ required }).id,
+      subject_id: ADA_ID,
+      season: null,
+      status,
+    });
+
+  const seedInstructor = (overrides: object = {}) => {
+    assign('completed');
+    assign('assigned', false);
+    return ctx.subjects.seedInstructor({
       id: ADA_ID,
       auth_user_id: INSTRUCTOR_USER_ID,
       email: 'ada@example.com',
@@ -114,6 +149,7 @@ describe('earnings statements (HTTP)', () => {
       last_name: 'Lin',
       ...overrides,
     });
+  };
 
   afterEach(async () => {
     await ctx.app.close();
@@ -242,7 +278,6 @@ describe('earnings statements (HTTP)', () => {
       ctx.subjects.certifications.set(ADA_ID, [
         { org: 'casi', track: 'regular', level: 2, is_partial: false },
         { org: 'csia', track: 'regular', level: 3, is_partial: true },
-        { org: 'csia', track: 'park', level: 1, is_partial: false },
       ]);
       ctx.subjects.uploads.push(
         certificationUploadRow({
@@ -416,6 +451,75 @@ describe('earnings statements (HTTP)', () => {
             status === 403
               ? EARNINGS_STATEMENTS_NOT_ELIGIBLE
               : EARNINGS_STATEMENTS_LEGAL_NAME_REQUIRED,
+        });
+      },
+    );
+
+    const expectOnboardingIncomplete = async () => {
+      expect((await list().expect(200)).body).toEqual({
+        state: 'onboarding_incomplete',
+        periods: [],
+      });
+      const res = await pdf(december.id).expect(403);
+      expect(res.body).toMatchObject({ message: ONBOARDING_INCOMPLETE });
+    };
+
+    it('refuses an instructor with a required document left', async () => {
+      seedInstructor();
+      assign('assigned');
+
+      await expectOnboardingIncomplete();
+    });
+
+    it.each<[string, Partial<CertificationUploadRow>[]]>([
+      ['missing', []],
+      ['rejected', [{ review_status: 'rejected' }]],
+      ['awaiting review', [{ review_status: 'pending' }]],
+      ['expired', [{ valid_until: '2026-01-19' }]],
+    ])(
+      'refuses an instructor whose certification upload is %s',
+      async (_label, uploads) => {
+        seedInstructor();
+        ctx.subjects.certifications.set(ADA_ID, [
+          { org: 'csia', track: 'regular', level: 2, is_partial: false },
+        ]);
+        ctx.subjects.uploads.push(
+          ...uploads.map((overrides) =>
+            certificationUploadRow({
+              instructor_id: ADA_ID,
+              verified_level: 2,
+              verified_partial: false,
+              ...overrides,
+            }),
+          ),
+        );
+
+        await expectOnboardingIncomplete();
+      },
+    );
+
+    it('asks for onboarding ahead of the legal name', async () => {
+      seedInstructor({ last_name: null });
+      assign('assigned');
+
+      await expectOnboardingIncomplete();
+    });
+
+    it.each([
+      ['pending', { approval_status: 'pending' }],
+      ['deactivated', { is_active: false }],
+    ])(
+      'keeps a %s instructor not eligible ahead of incomplete onboarding',
+      async (_label, overrides) => {
+        seedInstructor(overrides);
+        assign('assigned');
+        expect((await list().expect(200)).body).toEqual({
+          state: 'not_eligible',
+          periods: [],
+        });
+        const res = await pdf(december.id).expect(403);
+        expect(res.body).toMatchObject({
+          message: EARNINGS_STATEMENTS_NOT_ELIGIBLE,
         });
       },
     );

@@ -9,6 +9,7 @@ import {
 import {
   EmploymentLetterService,
   type EmploymentLetterState,
+  ONBOARDING_INCOMPLETE,
 } from '../documents/employment-letter.service';
 import { documentReference } from '../documents/letterhead';
 import { PdfWorkQueue } from '../documents/pdf-work-queue';
@@ -99,6 +100,8 @@ export class EarningsStatementsService {
         throw new NotFoundException(EARNINGS_STATEMENTS_DISABLED);
       case 'not_eligible':
         throw new ForbiddenException(EARNINGS_STATEMENTS_NOT_ELIGIBLE);
+      case 'onboarding_incomplete':
+        throw new ForbiddenException(ONBOARDING_INCOMPLETE);
       case 'legal_name_missing':
         throw new ConflictException(EARNINGS_STATEMENTS_LEGAL_NAME_REQUIRED);
     }

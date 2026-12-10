@@ -160,11 +160,18 @@ describe('paidPeriods', () => {
       [cad.id, 'CAD', false, 6000, 1],
     ]);
   });
-  it('marks a period as taught only when it has a CAD lesson that was not a late cancel', () => {
+  it('marks a period as taught only when it has a CAD lesson paid for the first time', () => {
     const taught = period('2025-12-01', '2025-12-19');
     const adjustmentOnly = period('2025-12-15', '2026-01-02');
     const lateCancelOnly = period('2025-12-29', '2026-01-16');
     const otherCurrencyLesson = period('2026-01-12', '2026-01-30');
+    const markerOnly = period('2026-01-26', '2026-02-13');
+    const correctionOnly = period('2026-02-09', '2026-02-27');
+    const adjustedOnly = period('2026-02-23', '2026-03-13');
+    const lessonWithMarkers = period('2026-03-09', '2026-03-27');
+    const reassignedLate = period('2026-03-23', '2026-04-10');
+    const marker = { amount: '0.00', flags: ['already_paid'] };
+    const correction = { amount: '-20.00', flags: ['late', 'correction'] };
     const adjustment = { kind: 'adjustment' as const, class_id: null };
     const periods = paidPeriods([
       line(taught),
@@ -181,8 +188,23 @@ describe('paidPeriods', () => {
       }),
       line(otherCurrencyLesson, { currency: 'USD' }),
       line(otherCurrencyLesson, adjustment),
+      line(markerOnly, marker),
+      line(correctionOnly, correction),
+      line(adjustedOnly, {
+        amount: '15.00',
+        flags: ['adjusted', 'changed_length'],
+      }),
+      line(lessonWithMarkers),
+      line(lessonWithMarkers, marker),
+      line(lessonWithMarkers, correction),
+      line(reassignedLate, { flags: ['late', 'reassigned'] }),
     ]);
     expect(periods.map((p) => [p.id, p.hasTaughtLesson])).toEqual([
+      [reassignedLate.id, true],
+      [lessonWithMarkers.id, true],
+      [adjustedOnly.id, false],
+      [correctionOnly.id, false],
+      [markerOnly.id, false],
       [otherCurrencyLesson.id, false],
       [lateCancelOnly.id, false],
       [adjustmentOnly.id, false],

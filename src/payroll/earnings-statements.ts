@@ -1,6 +1,11 @@
 import type { VerifiedCertification } from '../documents/verified-certifications';
 import type { RateUnit } from '../lessons/pay-rates';
-import { LATE_CANCEL } from './payroll-lines';
+import {
+  ADJUSTED,
+  ALREADY_PAID,
+  CORRECTION,
+  LATE_CANCEL,
+} from './payroll-lines';
 import { localDate } from './payroll-time';
 import type { InstructorLineRow } from './payroll.repository';
 
@@ -79,8 +84,13 @@ function toStatementLine(row: InstructorLineRow): StatementLine {
   };
 }
 
+const NOT_FIRST_PAYMENT = [LATE_CANCEL, ALREADY_PAID, CORRECTION, ADJUSTED];
+
 function isTaughtLesson(row: InstructorLineRow): boolean {
-  return row.kind === 'class' && !row.flags.includes(LATE_CANCEL);
+  return (
+    row.kind === 'class' &&
+    !NOT_FIRST_PAYMENT.some((flag) => row.flags.includes(flag))
+  );
 }
 
 function byLine(a: InstructorLineRow, b: InstructorLineRow): number {

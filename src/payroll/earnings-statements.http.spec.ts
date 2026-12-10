@@ -494,6 +494,86 @@ describe('earnings statements (HTTP)', () => {
       });
     });
 
+    const moveToOpenPeriod = (cls: { starts_at: string; ends_at: string }) => {
+      cls.starts_at = '2026-01-15T15:00:00.000Z';
+      cls.ends_at = '2026-01-15T16:30:00.000Z';
+    };
+
+    it('leaves out and refuses a period whose only lesson was already paid in another period', async () => {
+      seedInstructor();
+      const [paidInDecember, , unpaid] = ctx.repo.classes.filter(
+        (c) => c.instructor_id === ADA_ID,
+      );
+      moveToOpenPeriod(paidInDecember);
+      unpaid.status = 'cancelled';
+      await ctx.payroll.finalize(open.id, { paidOn: '2026-01-30' }, ACTOR);
+      expect(
+        ctx.repo.lineRows
+          .filter((l) => l.period_id === open.id)
+          .map((l) => [l.kind, l.amount, l.flags]),
+      ).toEqual([['class', '0.00', ['already_paid']]]);
+
+      const body = (await list().expect(200))
+        .body as EarningsStatementsResponse;
+      expect(body.periods.map((p) => p.id)).toEqual([january.id, december.id]);
+      const refused = await pdf(open.id).expect(409);
+      expect(refused.body).toMatchObject({
+        message: STATEMENT_NO_TAUGHT_LESSON,
+      });
+    });
+
+    it('leaves out a period with only corrections, lists one with a lesson besides them, and keeps both in the year to date', async () => {
+      seedInstructor();
+      const [paidInDecember] = ctx.repo.classes.filter(
+        (c) => c.instructor_id === ADA_ID,
+      );
+      moveToOpenPeriod(paidInDecember);
+      await ctx.payroll.finalize(open.id, { paidOn: '2026-01-30' }, ACTOR);
+      const correctionOnly = await finalize('2025-12-01', '2026-01-02');
+      const template = ctx.repo.lineRows.find(
+        (l) => l.period_id === december.id && l.instructor_id === ADA_ID,
+      )!;
+      for (const period of [correctionOnly, open]) {
+        ctx.repo.lineRows.push({
+          ...template,
+          id: `correction-${period.id}`,
+          period_id: period.id,
+          amount: '-20.00',
+          flags: ['late', 'correction'],
+        });
+      }
+      expect(
+        ctx.repo.lineRows
+          .filter((l) => l.period_id === open.id)
+          .map((l) => [l.amount, l.flags]),
+      ).toEqual([
+        ['60.00', []],
+        ['0.00', ['already_paid']],
+        ['-20.00', ['late', 'correction']],
+      ]);
+
+      const body = (await list().expect(200))
+        .body as EarningsStatementsResponse;
+      expect(body.periods.map((p) => [p.id, p.gross])).toEqual([
+        [open.id, 40],
+        [january.id, 85.5],
+        [december.id, 60],
+      ]);
+      const refused = await pdf(correctionOnly.id).expect(409);
+      expect(refused.body).toMatchObject({
+        message: STATEMENT_NO_TAUGHT_LESSON,
+      });
+      const res = await pdf(`${january.id},${open.id}`)
+        .buffer(true)
+        .parse(binary)
+        .expect(200);
+      const text = (
+        await pdftotext(new Uint8Array(res.body as Buffer))
+      ).replace(/\s+/g, ' ');
+      expect(text).toContain('Year-to-date gross (2026) $65.50');
+      expect(text).toContain('Year-to-date gross (2026) $105.50');
+    });
+
     it('refuses periods that are open, unknown or have nothing for this instructor', async () => {
       seedInstructor();
       await ctx.payroll.reopen(january.id, ACTOR);

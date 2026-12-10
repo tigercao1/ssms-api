@@ -184,6 +184,7 @@ export class InMemoryPayrollRepository extends PayrollRepository {
           status: 'open',
           finalized_at: null,
           finalized_by: null,
+          paid_on: null,
         });
       }
     }
@@ -403,6 +404,7 @@ export class InMemoryPayrollRepository extends PayrollRepository {
     periodId: string,
     lines: SnapshotLine[],
     actor: string | null,
+    paidOn: string,
   ): Promise<void> {
     const period = this.periods.find((p) => p.id === periodId);
     if (!period) {
@@ -453,6 +455,7 @@ export class InMemoryPayrollRepository extends PayrollRepository {
     period.status = 'finalized';
     period.finalized_at = this.tick();
     period.finalized_by = actor;
+    period.paid_on = paidOn;
     return Promise.resolve();
   }
 
@@ -467,10 +470,24 @@ export class InMemoryPayrollRepository extends PayrollRepository {
     period.status = 'open';
     period.finalized_at = null;
     period.finalized_by = null;
+    period.paid_on = null;
     this.lineRows = this.lineRows.filter(
       (l) => !(l.period_id === periodId && l.kind === 'class'),
     );
     return Promise.resolve();
+  }
+
+  setPaidOn(
+    periodId: string,
+    paidOn: string,
+  ): Promise<PayrollPeriodRow | null> {
+    const period = this.periods.find(
+      (p) => p.id === periodId && p.status === 'finalized',
+    );
+    if (period) {
+      period.paid_on = paidOn;
+    }
+    return Promise.resolve(period ? { ...period } : null);
   }
 
   instructorByAuthUser(

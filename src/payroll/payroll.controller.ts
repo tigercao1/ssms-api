@@ -9,6 +9,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -26,6 +27,7 @@ import {
   ExportPayrollQueryDto,
   FinalizePayrollPeriodDto,
   ListPayrollPeriodsQueryDto,
+  UpdatePayrollPeriodDto,
   UpdatePayrollSettingsDto,
 } from './dto/payroll.dto';
 import {
@@ -71,6 +73,16 @@ export class PayrollController {
   @Get('periods/:id')
   detail(@Param('id', uuid()) id: string): Promise<PayrollPeriodDetail> {
     return this.payroll.detail(id);
+  }
+
+  @Patch('periods/:id')
+  updatePeriod(
+    @Param('id', uuid()) id: string,
+    @Body() dto: UpdatePayrollPeriodDto,
+    @CurrentUser() user: SupabaseJwtPayload,
+    @Headers('user-agent') userAgent?: string,
+  ): Promise<PayrollPeriodDetail> {
+    return this.payroll.updatePaidOn(id, dto.paidOn, toActor(user, userAgent));
   }
 
   @Get('periods/:id/export.csv')

@@ -120,6 +120,9 @@ jobs:
       - name: Payroll unsettled class checks
         run: psql -v ON_ERROR_STOP=1 -f supabase/ci/payroll_unsettled_checks.sql
 
+      - name: Payroll payment date checks
+        run: psql -v ON_ERROR_STOP=1 -f supabase/ci/payroll_paid_on_checks.sql
+
       - name: Customer webhook checks
         run: psql -v ON_ERROR_STOP=1 -f supabase/ci/customer_webhooks_checks.sql
 

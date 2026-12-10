@@ -78,6 +78,8 @@ GET /health
 GET /me/documents
 GET /me/documents/:assignmentId
 GET /me/documents/:assignmentId/signed-url
+GET /me/earnings-statements
+GET /me/earnings-statements/statement.pdf
 GET /me/employment-letter
 GET /me/employment-letter/letter.pdf
 GET /me/go-live
@@ -113,6 +115,7 @@ PATCH /admin/instructors/:id/google-calendar
 PATCH /admin/lesson-types/:id
 PATCH /admin/pages/:id
 PATCH /admin/pay-rates/:id
+PATCH /admin/payroll/periods/:id
 PATCH /admin/reference/:type/:id
 PATCH /admin/reference/seasons/:key
 PATCH /admin/shopify-sync

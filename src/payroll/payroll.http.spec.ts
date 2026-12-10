@@ -26,6 +26,7 @@ import {
   PERIOD_NEEDS_RATE,
   PERIOD_NOT_FINALIZED,
   PERIOD_NOT_FOUND,
+  PAID_BEFORE_PERIOD_END,
   PayrollService,
   SETTINGS_LOCKED,
   type PayrollAdjustment,
@@ -98,6 +99,13 @@ describe('payroll admin HTTP', () => {
       ],
       ['GET periods', (r) => r.get('/admin/payroll/periods')],
       ['GET period', (r) => r.get(`/admin/payroll/periods/${id}`)],
+      [
+        'PATCH period',
+        (r) =>
+          r
+            .patch(`/admin/payroll/periods/${id}`)
+            .send({ paidOn: '2026-01-16' }),
+      ],
       ['GET export', (r) => r.get(`/admin/payroll/periods/${id}/export.csv`)],
       [
         'POST adjustment',
@@ -194,7 +202,9 @@ describe('payroll admin HTTP', () => {
 
     it('is refused once a period is finalized', async () => {
       const period = await periodFor('2026-01-07');
-      await post(`/admin/payroll/periods/${period.id}/finalize`).expect(200);
+      await post(`/admin/payroll/periods/${period.id}/finalize`, {
+        paidOn: period.endsOn,
+      }).expect(200);
       expect(
         (await get('/admin/payroll/settings').expect(200)).body,
       ).toMatchObject({ locked: true });
@@ -548,7 +558,9 @@ describe('payroll admin HTTP', () => {
           201,
         )
       ).body as PayrollAdjustment;
-      await post(`/admin/payroll/periods/${period.id}/finalize`).expect(200);
+      await post(`/admin/payroll/periods/${period.id}/finalize`, {
+        paidOn: period.endsOn,
+      }).expect(200);
       const res = await add({
         instructorId: ADA_ID,
         description: 'late',
@@ -572,9 +584,9 @@ describe('payroll admin HTTP', () => {
     });
 
     it('freezes the lines so later rate and class edits do not move a finalized period', async () => {
-      const res = await post(
-        `/admin/payroll/periods/${period.id}/finalize`,
-      ).expect(200);
+      const res = await post(`/admin/payroll/periods/${period.id}/finalize`, {
+        paidOn: period.endsOn,
+      }).expect(200);
       const frozen = res.body as PayrollPeriodDetail;
       expect(frozen.period).toMatchObject({ status: 'finalized' });
       expect(frozen.lines).toEqual([
@@ -621,7 +633,9 @@ describe('payroll admin HTTP', () => {
         minutes: 300,
       });
       const frozen = (
-        await post(`/admin/payroll/periods/${period.id}/finalize`).expect(200)
+        await post(`/admin/payroll/periods/${period.id}/finalize`, {
+          paidOn: period.endsOn,
+        }).expect(200)
       ).body as PayrollPeriodDetail;
       expect(
         frozen.lines.map((l) => [
@@ -651,7 +665,9 @@ describe('payroll admin HTTP', () => {
     });
 
     it('does not pay a class again after it moves out of a finalized period', async () => {
-      await post(`/admin/payroll/periods/${period.id}/finalize`).expect(200);
+      await post(`/admin/payroll/periods/${period.id}/finalize`, {
+        paidOn: period.endsOn,
+      }).expect(200);
       ctx.repo.classes[0].starts_at = '2026-01-13T15:00:00.000Z';
       ctx.repo.classes[0].ends_at = '2026-01-13T16:30:00.000Z';
       ctx.repo.addClass({ startsAt: '2026-01-14T15:00:00Z' });
@@ -669,7 +685,9 @@ describe('payroll admin HTTP', () => {
     });
 
     it('recomputes live again after reopen and audits the reopen', async () => {
-      await post(`/admin/payroll/periods/${period.id}/finalize`).expect(200);
+      await post(`/admin/payroll/periods/${period.id}/finalize`, {
+        paidOn: period.endsOn,
+      }).expect(200);
       ctx.repo.rates[0].hourly_rate = 50;
       const reopened = (
         await post(`/admin/payroll/periods/${period.id}/reopen`).expect(200)
@@ -689,6 +707,9 @@ describe('payroll admin HTTP', () => {
       });
       const refused = await post(
         `/admin/payroll/periods/${period.id}/finalize`,
+        {
+          paidOn: period.endsOn,
+        },
       ).expect(409);
       expect(refused.body).toMatchObject({
         message: PERIOD_NEEDS_RATE,
@@ -697,6 +718,7 @@ describe('payroll admin HTTP', () => {
       expect(ctx.audit.entries).toEqual([]);
       const accepted = (
         await post(`/admin/payroll/periods/${period.id}/finalize`, {
+          paidOn: period.endsOn,
           acceptZeroRate: true,
         }).expect(200)
       ).body as PayrollPeriodDetail;
@@ -710,14 +732,107 @@ describe('payroll admin HTTP', () => {
       });
     });
 
+    it('refuses to default the payment date to today before the period ends', async () => {
+      const early = await post(
+        `/admin/payroll/periods/${period.id}/finalize`,
+      ).expect(400);
+      expect(early.body).toMatchObject({ message: PAID_BEFORE_PERIOD_END });
+      expect(ctx.repo.periods.find((p) => p.id === period.id)?.status).toBe(
+        'open',
+      );
+      expect(ctx.audit.entries).toEqual([]);
+    });
+
+    it('defaults the payment date to today in Toronto once the period has ended and clears it on reopen', async () => {
+      await ctx.app.close();
+      ctx = await build('2026-01-12T04:30:00Z');
+      ctx.repo.addRate({ hourlyRate: 40, from: '2025-01-01' });
+      ctx.repo.addClass({ startsAt: '2026-01-02T15:00:00Z' });
+      period = await periodFor('2026-01-07');
+      const frozen = (
+        await post(`/admin/payroll/periods/${period.id}/finalize`).expect(200)
+      ).body as PayrollPeriodDetail;
+      expect(frozen.period.paidOn).toBe('2026-01-11');
+      expect(ctx.audit.entries[0].metadata).toMatchObject({
+        paidOn: '2026-01-11',
+      });
+      const reopened = (
+        await post(`/admin/payroll/periods/${period.id}/reopen`).expect(200)
+      ).body as PayrollPeriodDetail;
+      expect(reopened.period.paidOn).toBeNull();
+      expect(ctx.audit.entries[1].metadata).toMatchObject({
+        paidOn: '2026-01-11',
+      });
+    });
+
+    it('takes a payment date on finalize, not before the period ends', async () => {
+      const early = await post(`/admin/payroll/periods/${period.id}/finalize`, {
+        paidOn: '2026-01-10',
+      }).expect(400);
+      expect(early.body).toMatchObject({ message: PAID_BEFORE_PERIOD_END });
+      await post(`/admin/payroll/periods/${period.id}/finalize`, {
+        paidOn: '2026-02-30',
+      }).expect(400);
+      expect(ctx.repo.periods.find((p) => p.id === period.id)?.status).toBe(
+        'open',
+      );
+      const frozen = (
+        await post(`/admin/payroll/periods/${period.id}/finalize`, {
+          paidOn: '2026-01-11',
+        }).expect(200)
+      ).body as PayrollPeriodDetail;
+      expect(frozen.period.paidOn).toBe('2026-01-11');
+    });
+
+    it('edits the payment date of a finalized period and audits it', async () => {
+      const patch = (body: object) =>
+        http()
+          .patch(`/admin/payroll/periods/${period.id}`)
+          .set('Authorization', admin)
+          .send(body);
+      const refused = await patch({ paidOn: '2026-01-16' }).expect(409);
+      expect(refused.body).toMatchObject({ message: PERIOD_NOT_FINALIZED });
+      await post(`/admin/payroll/periods/${period.id}/finalize`, {
+        paidOn: period.endsOn,
+      }).expect(200);
+      await patch({ paidOn: '2026-01-10' }).expect(400);
+      await patch({ paidOn: '16/01/2026' }).expect(400);
+      await patch({}).expect(400);
+      const updated = (await patch({ paidOn: '2026-01-16' }).expect(200))
+        .body as PayrollPeriodDetail;
+      expect(updated.period).toMatchObject({
+        status: 'finalized',
+        paidOn: '2026-01-16',
+      });
+      expect(updated.lines).toEqual([expect.objectContaining({ amount: 60 })]);
+      expect(ctx.audit.entries.at(-1)).toMatchObject({
+        action: 'payroll.paid_on_update',
+        targetType: 'payroll_period',
+        targetId: period.id,
+        metadata: {
+          before: { paidOn: '2026-01-11' },
+          after: { paidOn: '2026-01-16' },
+        },
+      });
+      await http()
+        .patch(`/admin/payroll/periods/${UNKNOWN_ID}`)
+        .set('Authorization', admin)
+        .send({ paidOn: '2026-01-16' })
+        .expect(404);
+    });
+
     it('refuses to finalize twice, reopen an open period or touch an unknown one', async () => {
       await post(`/admin/payroll/periods/${period.id}/reopen`).expect(409, {
         statusCode: 409,
         message: PERIOD_NOT_FINALIZED,
         error: 'Conflict',
       });
-      await post(`/admin/payroll/periods/${period.id}/finalize`).expect(200);
-      await post(`/admin/payroll/periods/${period.id}/finalize`).expect(409);
+      await post(`/admin/payroll/periods/${period.id}/finalize`, {
+        paidOn: period.endsOn,
+      }).expect(200);
+      await post(`/admin/payroll/periods/${period.id}/finalize`, {
+        paidOn: period.endsOn,
+      }).expect(409);
       await post(`/admin/payroll/periods/${UNKNOWN_ID}/finalize`).expect(404);
       await post(`/admin/payroll/periods/${UNKNOWN_ID}/reopen`).expect(404);
       await post(`/admin/payroll/periods/${period.id}/finalize`, {
@@ -735,7 +850,10 @@ describe('payroll admin HTTP', () => {
       (await get(`/admin/payroll/periods/${period.id}`).expect(200))
         .body as PayrollPeriodDetail;
     const finalize = (period: PayrollPeriod, body: object = {}) =>
-      post(`/admin/payroll/periods/${period.id}/finalize`, body).expect(200);
+      post(`/admin/payroll/periods/${period.id}/finalize`, {
+        paidOn: period.endsOn,
+        ...body,
+      }).expect(200);
     const netPaid = (classId: string) =>
       ctx.repo.lineRows
         .filter((l) => l.class_id === classId)
@@ -909,9 +1027,9 @@ describe('payroll admin HTTP', () => {
       await finalize(previous);
       ctx.repo.addClass({ startsAt: '2025-12-20T15:00:00Z' });
       expect((await detailOf(next)).lines).toEqual([]);
-      await post(`/admin/payroll/periods/${current.id}/finalize`, {}).expect(
-        200,
-      );
+      await post(`/admin/payroll/periods/${current.id}/finalize`, {
+        paidOn: current.endsOn,
+      }).expect(200);
       ctx.repo.addClass({ startsAt: '2025-12-21T15:00:00Z' });
       expect(summary(await detailOf(next))).toEqual([
         ['2025-12-21', 60, 'completed', ['late']],
@@ -930,7 +1048,9 @@ describe('payroll admin HTTP', () => {
         ['2025-12-20', 0, 'completed', ['late', 'needs_rate']],
       ]);
       expect(live.needsRateCount).toBe(1);
-      await post(`/admin/payroll/periods/${current.id}/finalize`).expect(409);
+      await post(`/admin/payroll/periods/${current.id}/finalize`, {
+        paidOn: current.endsOn,
+      }).expect(409);
       await finalize(current, { acceptZeroRate: true });
       expect(netPaid(booked.id)).toBe(0);
       ctx.repo.addRate({
@@ -1463,7 +1583,9 @@ describe('payroll admin HTTP', () => {
           ],
         ]);
         expect(live.needsRateCount).toBe(1);
-        await post(`/admin/payroll/periods/${current.id}/finalize`).expect(409);
+        await post(`/admin/payroll/periods/${current.id}/finalize`, {
+          paidOn: current.endsOn,
+        }).expect(409);
         await finalize(current, { acceptZeroRate: true });
         expect(netPaid(cls.id)).toBe(0);
         ctx.repo.addRate({
@@ -1487,7 +1609,9 @@ describe('payroll admin HTTP', () => {
           ['2025-12-20', 0, 60, null, ['late', 'needs_rate']],
         ]);
         expect(live.needsRateCount).toBe(1);
-        await post(`/admin/payroll/periods/${next.id}/finalize`).expect(409);
+        await post(`/admin/payroll/periods/${next.id}/finalize`, {
+          paidOn: next.endsOn,
+        }).expect(409);
         ctx.repo.addRate({
           lessonTypeId: GROUP_60,
           hourlyRate: 30,

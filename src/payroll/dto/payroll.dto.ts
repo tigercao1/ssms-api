@@ -1,5 +1,7 @@
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
   IsBoolean,
   IsIn,
   IsISO8601,
@@ -63,10 +65,40 @@ export class FinalizePayrollPeriodDto {
   @IsOptional()
   @IsBoolean()
   acceptZeroRate?: boolean;
+
+  @IsOptional()
+  @Matches(DATE_ONLY, { message: DATE_MESSAGE })
+  @IsISO8601({ strict: true })
+  paidOn?: string;
+}
+
+export class UpdatePayrollPeriodDto {
+  @Matches(DATE_ONLY, { message: DATE_MESSAGE })
+  @IsISO8601({ strict: true })
+  paidOn!: string;
 }
 
 export class ExportPayrollQueryDto {
   @IsOptional()
   @IsIn(['0', '1'])
   detail?: '0' | '1';
+}
+
+export const STATEMENT_PERIODS_MAX = 26;
+
+const toIdList = ({ value }: { value: unknown }) => [
+  ...new Set(
+    (Array.isArray(value) ? value : [value])
+      .flatMap((v): unknown[] => (typeof v === 'string' ? v.split(',') : [v]))
+      .map((v) => (typeof v === 'string' ? v.trim().toLowerCase() : v))
+      .filter((v) => v !== '' && v !== undefined),
+  ),
+];
+
+export class EarningsStatementQueryDto {
+  @Transform(toIdList)
+  @ArrayMinSize(1)
+  @ArrayMaxSize(STATEMENT_PERIODS_MAX)
+  @IsUUID('all', { each: true })
+  periods!: string[];
 }

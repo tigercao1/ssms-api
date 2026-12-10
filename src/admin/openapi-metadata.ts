@@ -1237,9 +1237,21 @@ export default async () => {
             },
             FinalizePayrollPeriodDto: {
               acceptZeroRate: { required: false, type: () => Boolean },
+              paidOn: { required: false, type: () => String },
+            },
+            UpdatePayrollPeriodDto: {
+              paidOn: { required: true, type: () => String },
             },
             ExportPayrollQueryDto: {
               detail: { required: false, enum: ['0', '1'] },
+            },
+            EarningsStatementQueryDto: {
+              periods: {
+                required: true,
+                type: () => [String],
+                format: 'uuid',
+                minItems: 1,
+              },
             },
           },
         ],

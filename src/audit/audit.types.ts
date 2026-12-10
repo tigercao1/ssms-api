@@ -66,6 +66,7 @@ export const AUDIT_ACTIONS = {
   payrollAdjustmentDelete: 'payroll.adjustment_delete',
   payrollFinalize: 'payroll.finalize',
   payrollReopen: 'payroll.reopen',
+  payrollPaidOnUpdate: 'payroll.paid_on_update',
   classImportCreate: 'class_import.create',
   classImportRowUpdate: 'class_import.row_update',
   classImportEventMapUpdate: 'class_import.event_map_update',

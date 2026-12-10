@@ -67,6 +67,8 @@ export const ANCHOR_HAS_ADJUSTMENTS =
   'Adjustments exist in periods the new anchor would remove; delete them first';
 export const ADJUSTMENT_NOT_FOUND = 'Adjustment not found';
 export const INSTRUCTOR_NOT_FOUND = 'Instructor not found';
+export const PAID_BEFORE_PERIOD_END =
+  'The payment date cannot be before the last day of the period. Choose a payment date on or after the end date.';
 
 const PG_PREREQUISITE_STATE = '55000';
 const PG_NO_DATA_FOUND = 'P0002';
@@ -84,6 +86,7 @@ export interface PayrollPeriod {
   status: PayrollPeriodStatus;
   finalizedAt: string | null;
   finalizedBy: string | null;
+  paidOn: string | null;
   isCurrent: boolean;
 }
 
@@ -483,6 +486,8 @@ export class PayrollService {
     if (live.period.status !== 'open') {
       throw new ConflictException(PERIOD_FINALIZED);
     }
+    const paidOn = dto.paidOn ?? this.today();
+    this.assertPaidAfterPeriod(live.period.endsOn, paidOn);
     if (live.needsRateCount > 0 && dto.acceptZeroRate !== true) {
       throw new ConflictException({
         statusCode: 409,
@@ -511,6 +516,7 @@ export class PayrollService {
           flags: line.flags,
         })),
         actor.userId ?? null,
+        paidOn,
       );
     } catch (err) {
       throw toHttp(err);
@@ -522,7 +528,29 @@ export class PayrollService {
       adjustments: live.adjustments.length,
       needsRateCount: live.needsRateCount,
       acceptZeroRate: dto.acceptZeroRate === true,
+      paidOn,
       totals: live.totals,
+    });
+    return this.detail(periodId);
+  }
+
+  async updatePaidOn(
+    periodId: string,
+    paidOn: string,
+    actor: AuditActor,
+  ): Promise<PayrollPeriodDetail> {
+    const period = await this.loadPeriod(periodId);
+    if (period.status !== 'finalized') {
+      throw new ConflictException(PERIOD_NOT_FINALIZED);
+    }
+    this.assertPaidAfterPeriod(period.ends_on, paidOn);
+    const updated = await this.repo.setPaidOn(periodId, paidOn);
+    if (!updated) {
+      throw new ConflictException(PERIOD_NOT_FINALIZED);
+    }
+    await this.record(AUDIT_ACTIONS.payrollPaidOnUpdate, actor, periodId, {
+      before: { paidOn: period.paid_on },
+      after: { paidOn: updated.paid_on },
     });
     return this.detail(periodId);
   }
@@ -545,6 +573,7 @@ export class PayrollService {
       endsOn: period.ends_on,
       finalizedAt: period.finalized_at,
       finalizedBy: period.finalized_by,
+      paidOn: period.paid_on,
     });
     return this.detail(periodId);
   }
@@ -573,8 +602,15 @@ export class PayrollService {
       status: row.status,
       finalizedAt: row.finalized_at,
       finalizedBy: row.finalized_by,
+      paidOn: row.paid_on,
       isCurrent: row.starts_on <= today && today <= row.ends_on,
     };
+  }
+
+  private assertPaidAfterPeriod(endsOn: string, paidOn: string): void {
+    if (paidOn < endsOn) {
+      throw new BadRequestException(PAID_BEFORE_PERIOD_END);
+    }
   }
 
   private async loadPeriod(id: string): Promise<PayrollPeriodRow> {

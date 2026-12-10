@@ -18,7 +18,7 @@ export const CLASS_ID_CHUNK = 200;
 
 export const PAYROLL_SETTINGS_COLUMNS = 'anchor_date, period_days, updated_at';
 export const PAYROLL_PERIOD_COLUMNS =
-  'id, starts_on, ends_on, status, finalized_at, finalized_by';
+  'id, starts_on, ends_on, status, finalized_at, finalized_by, paid_on';
 export const PAYROLL_LINE_COLUMNS = [
   'id, period_id, instructor_id, class_id, kind, description, lesson_type_id, class_status, starts_at, ends_at, customer_names, minutes, hourly_rate, rate_unit, currency, amount, flags, created_at',
   'instructor:instructors(display_name_en, display_name_zh, email)',
@@ -64,6 +64,7 @@ export interface PayrollPeriodRow {
   status: PayrollPeriodStatus;
   finalized_at: string | null;
   finalized_by: string | null;
+  paid_on: string | null;
 }
 
 export interface InstructorEmbed {
@@ -196,8 +197,13 @@ export abstract class PayrollRepository {
     periodId: string,
     lines: SnapshotLine[],
     actor: string | null,
+    paidOn: string,
   ): Promise<void>;
   abstract reopen(periodId: string): Promise<void>;
+  abstract setPaidOn(
+    periodId: string,
+    paidOn: string,
+  ): Promise<PayrollPeriodRow | null>;
   abstract instructorByAuthUser(
     authUserId: string,
   ): Promise<InstructorApprovalRow | null>;
@@ -430,11 +436,13 @@ export class SupabasePayrollRepository extends PayrollRepository {
     periodId: string,
     lines: SnapshotLine[],
     actor: string | null,
+    paidOn: string,
   ): Promise<void> {
     const { error } = await this.supabase.rpc('payroll_finalize', {
       p_period_id: periodId,
       p_lines: lines,
       p_actor: actor,
+      p_paid_on: paidOn,
     });
     check(error, 'finalize payroll period');
   }
@@ -444,6 +452,21 @@ export class SupabasePayrollRepository extends PayrollRepository {
       p_period_id: periodId,
     });
     check(error, 'reopen payroll period');
+  }
+
+  async setPaidOn(
+    periodId: string,
+    paidOn: string,
+  ): Promise<PayrollPeriodRow | null> {
+    const { data, error } = (await this.supabase
+      .from(PAYROLL_PERIODS_TABLE)
+      .update({ paid_on: paidOn })
+      .eq('id', periodId)
+      .eq('status', 'finalized')
+      .select(PAYROLL_PERIOD_COLUMNS)
+      .maybeSingle()) as DbResult<PayrollPeriodRow>;
+    check(error, 'set payroll payment date');
+    return data ?? null;
   }
 
   async instructorByAuthUser(

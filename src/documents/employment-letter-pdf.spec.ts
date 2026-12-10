@@ -1,10 +1,15 @@
 import { PDFDocument } from '@cantoo/pdf-lib';
+import { firstPageImageCount } from '../../test/helpers/pdf-fixtures';
 import { pdftotext } from '../../test/helpers/pdf-render';
+import { signaturePng } from '../../test/helpers/png-fixtures';
 import {
+  decodeLetterSignature,
   EMPLOYMENT_LETTER_PLACEHOLDERS,
   EmploymentLetterTemplateError,
   type EmploymentLetterValues,
   fillEmploymentLetter,
+  LetterSignatureError,
+  MAX_LETTER_SIGNATURE_BYTES,
   readEmploymentLetterTemplate,
   renderEmploymentLetter,
 } from './employment-letter-pdf';
@@ -145,5 +150,65 @@ describe('renderEmploymentLetter', () => {
     for (const page of pages) {
       expect(page).toContain('Reference SSL-20261019-ABC123.');
     }
+  });
+});
+
+describe('decodeLetterSignature', () => {
+  it('treats an unset or blank value as no signature', async () => {
+    await expect(decodeLetterSignature(undefined)).resolves.toBeNull();
+    await expect(decodeLetterSignature('  ')).resolves.toBeNull();
+  });
+
+  it('decodes a base64 PNG', async () => {
+    const png = signaturePng(300, 100);
+    await expect(
+      decodeLetterSignature(png.toString('base64')),
+    ).resolves.toEqual(new Uint8Array(png));
+  });
+
+  it.each([
+    ['text that is not base64', 'not a png!'],
+    ['a file that is not a PNG', Buffer.from('%PDF-1.7').toString('base64')],
+    [
+      'a truncated PNG',
+      signaturePng(300, 100).subarray(0, 60).toString('base64'),
+    ],
+  ])('rejects %s', async (_label, value) => {
+    await expect(decodeLetterSignature(value)).rejects.toThrow(
+      LetterSignatureError,
+    );
+  });
+
+  it('rejects a PNG of 200 KB or more', async () => {
+    const png = signaturePng(400, 200, { noise: true });
+    expect(png.length).toBeGreaterThanOrEqual(MAX_LETTER_SIGNATURE_BYTES);
+    await expect(decodeLetterSignature(png.toString('base64'))).rejects.toThrow(
+      LetterSignatureError,
+    );
+  });
+});
+
+describe('the signature image', () => {
+  const letter = async () =>
+    fillEmploymentLetter(await readEmploymentLetterTemplate(), values);
+
+  it('draws the signature above the typed name when one is given', async () => {
+    const bytes = await renderEmploymentLetter(
+      await letter(),
+      values.reference,
+      new Uint8Array(signaturePng(300, 100)),
+    );
+    expect(await firstPageImageCount(bytes)).toBe(2);
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+    const text = (await pdftotext(bytes)).replace(/\s+/g, ' ');
+    expect(text).toContain('Sincerely, Wenyue Deng Chief Executive Officer');
+  });
+
+  it('draws only the logo without a signature', async () => {
+    const bytes = await renderEmploymentLetter(
+      await letter(),
+      values.reference,
+    );
+    expect(await firstPageImageCount(bytes)).toBe(1);
   });
 });

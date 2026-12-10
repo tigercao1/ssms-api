@@ -2,6 +2,8 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -9,6 +11,7 @@ import { SeasonsService } from '../seasons/seasons.service';
 import { DocumentSubjectsRepository } from './document-subjects.repository';
 import type { DocumentInstructorRow } from './documents.types';
 import {
+  decodeLetterSignature,
   fillEmploymentLetter,
   readEmploymentLetterTemplate,
   renderEmploymentLetter,
@@ -34,6 +37,9 @@ export const LEGAL_NAME_REQUIRED =
 export const ONBOARDING_INCOMPLETE =
   'Finish your onboarding documents and certificates to request this';
 export const REFERENCE_SECRET = 'SUPABASE_SECRET_KEY';
+export const LETTER_SIGNATURE = 'LETTER_SIGNATURE_PNG';
+export const LETTER_SIGNATURE_INVALID =
+  'The letter signature is not configured correctly';
 
 export type EmploymentLetterState =
   | 'disabled'
@@ -107,6 +113,9 @@ export function certificationsParagraph(
 
 @Injectable()
 export class EmploymentLetterService {
+  private readonly logger = new Logger(EmploymentLetterService.name);
+  private signatureBytes: Promise<Uint8Array | null> | null = null;
+
   constructor(
     private readonly config: ConfigService,
     private readonly subjects: DocumentSubjectsRepository,
@@ -183,7 +192,10 @@ export class EmploymentLetterService {
     }
     const { instructor, legalName, certifications } = eligibility;
     const today = this.seasons.today();
-    const season = await this.seasons.current();
+    const [season, signature] = await Promise.all([
+      this.seasons.current(),
+      this.signature(),
+    ]);
     const reference = documentReference(
       this.config.getOrThrow<string>(REFERENCE_SECRET),
       'SSL',
@@ -201,9 +213,23 @@ export class EmploymentLetterService {
       certifications: certificationsParagraph(legalName, certifications),
     });
     const bytes = await this.pdfQueue.run(() =>
-      renderEmploymentLetter(text, reference),
+      renderEmploymentLetter(text, reference, signature),
     );
     return { filename: `letter-of-engagement-${today}.pdf`, bytes };
+  }
+
+  private async signature(): Promise<Uint8Array | null> {
+    this.signatureBytes ??= decodeLetterSignature(
+      this.config.get<string>(LETTER_SIGNATURE),
+    );
+    try {
+      return await this.signatureBytes;
+    } catch (err) {
+      this.logger.error(
+        `${LETTER_SIGNATURE} is invalid: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      throw new InternalServerErrorException(LETTER_SIGNATURE_INVALID);
+    }
   }
 
   private async findInstructor(

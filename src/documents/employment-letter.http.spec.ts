@@ -1,4 +1,5 @@
 import { PDFDocument } from '@cantoo/pdf-lib';
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -12,6 +13,8 @@ import {
   startDocumentsApp,
   UNVERIFIED_AUTH,
 } from '../../test/helpers/documents-fakes';
+import { firstPageImageCount } from '../../test/helpers/pdf-fixtures';
+import { signaturePng } from '../../test/helpers/png-fixtures';
 import {
   seasonsProviders,
   seasonsRepo,
@@ -29,6 +32,8 @@ import {
   EMPLOYMENT_LETTER_NOT_ELIGIBLE,
   EmploymentLetterService,
   LEGAL_NAME_REQUIRED,
+  LETTER_SIGNATURE,
+  LETTER_SIGNATURE_INVALID,
   ONBOARDING_INCOMPLETE,
   REFERENCE_SECRET,
 } from './employment-letter.service';
@@ -209,6 +214,7 @@ describe('employment letter (HTTP)', () => {
       expect(res.headers['cache-control']).toBe('no-store');
       const bytes = new Uint8Array(res.body as Buffer);
       expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+      expect(await firstPageImageCount(bytes)).toBe(1);
       const text = (await pdftotext(bytes)).replace(/\s+/g, ' ');
       expect(text).toContain('Alice Wang-Li');
       expect(text).not.toContain('Ally');
@@ -565,6 +571,58 @@ describe('employment letter (HTTP)', () => {
 
     it('requires a token', async () => {
       await ctx.http().get('/me/employment-letter').expect(401);
+    });
+  });
+
+  describe('with a signature configured', () => {
+    const withSignature = async (signature: string) => {
+      ctx = await start({
+        [EMPLOYMENT_LETTER_FLAG]: 'true',
+        [REFERENCE_SECRET]: 'reference-secret',
+        [LETTER_SIGNATURE]: signature,
+      });
+      const alice = ctx.subjects.seedInstructor({
+        auth_user_id: INSTRUCTOR_USER_ID,
+        first_name: 'Alice',
+        last_name: 'Wang',
+      });
+      ctx.verifyCertification(alice.id);
+    };
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('draws the signature image on the letter', async () => {
+      await withSignature(signaturePng(300, 100).toString('base64'));
+
+      const res = await ctx
+        .http()
+        .get('/me/employment-letter/letter.pdf')
+        .set('Authorization', INSTRUCTOR_AUTH)
+        .buffer(true)
+        .parse(binary)
+        .expect(200);
+      expect(
+        await firstPageImageCount(new Uint8Array(res.body as Buffer)),
+      ).toBe(2);
+    });
+
+    it('fails with a logged 500 when the signature is not a PNG', async () => {
+      const logged = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      await withSignature(Buffer.from('%PDF-1.7').toString('base64'));
+
+      const res = await ctx
+        .http()
+        .get('/me/employment-letter/letter.pdf')
+        .set('Authorization', INSTRUCTOR_AUTH)
+        .expect(500);
+      expect(res.body).toMatchObject({ message: LETTER_SIGNATURE_INVALID });
+      expect(logged).toHaveBeenCalledWith(
+        `${LETTER_SIGNATURE} is invalid: not a PNG`,
+      );
     });
   });
 });

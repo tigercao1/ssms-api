@@ -31,5 +31,10 @@ approved, has a verified level and is valid on the issue date; the verified leve
 the self-reported one. An instructor with no verified certification cannot get a letter (the status is
 `onboarding_incomplete`).
 
+The CEO signature comes from the `LETTER_SIGNATURE_PNG` secret, a base64 PNG under 200 KB. It is
+drawn about 40 pt tall above the last paragraph of the template (the typed name). Unset, the letter
+carries the typed name only; set but not a valid PNG, generation fails with a 500. The signature
+image is never committed to the repository.
+
 Any other `{{...}}` in the template makes generation fail, so a typo is caught by the tests rather
 than printed on a letter.

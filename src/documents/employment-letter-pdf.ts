@@ -43,8 +43,42 @@ const HEADING_SIZE = 16;
 const LINE_GAP = 5;
 const PARAGRAPH_GAP = 10;
 const PLACEHOLDER = /\{\{\s*([^}]*?)\s*\}\}/g;
+const SIGNATURE_HEIGHT = 40;
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+export const MAX_LETTER_SIGNATURE_BYTES = 200 * 1024;
 
 export class EmploymentLetterTemplateError extends Error {}
+export class LetterSignatureError extends Error {}
+
+export async function decodeLetterSignature(
+  base64: string | undefined,
+): Promise<Uint8Array | null> {
+  const value = base64?.replace(/\s+/g, '') ?? '';
+  if (value === '') {
+    return null;
+  }
+  if (!BASE64.test(value)) {
+    throw new LetterSignatureError('not valid base64');
+  }
+  const bytes = new Uint8Array(Buffer.from(value, 'base64'));
+  if (bytes.length >= MAX_LETTER_SIGNATURE_BYTES) {
+    throw new LetterSignatureError(
+      `${bytes.length} bytes, the limit is ${MAX_LETTER_SIGNATURE_BYTES}`,
+    );
+  }
+  if (!PNG_SIGNATURE.every((byte, i) => bytes[i] === byte)) {
+    throw new LetterSignatureError('not a PNG');
+  }
+  try {
+    await (await PDFDocument.create()).embedPng(bytes);
+  } catch (err) {
+    throw new LetterSignatureError(
+      `PNG cannot be decoded: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  return bytes;
+}
 
 export function readEmploymentLetterTemplate(
   path: string = EMPLOYMENT_LETTER_TEMPLATE,
@@ -69,6 +103,7 @@ export function fillEmploymentLetter(
 export async function renderEmploymentLetter(
   text: string,
   reference: string,
+  signature: Uint8Array | null = null,
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
@@ -79,22 +114,33 @@ export async function renderEmploymentLetter(
     subset: true,
   });
   const logo = await doc.embedPng(await loadLetterheadLogo());
+  const signatureImage = signature ? await doc.embedPng(signature) : null;
   const width = PAGE_SIZE[0] - 2 * PAGE_MARGIN;
   let page = doc.addPage(PAGE_SIZE);
   let y = drawLetterhead(page, font, logo);
-  const line = (value: string, size: number) => {
-    if (y - size < PAGE_MARGIN) {
+  const reserve = (height: number) => {
+    if (y - height < PAGE_MARGIN) {
       page = doc.addPage(PAGE_SIZE);
       y = PAGE_SIZE[1] - PAGE_MARGIN;
     }
-    y -= size;
+    y -= height;
+  };
+  const line = (value: string, size: number) => {
+    reserve(size);
     page.drawText(value, { x: PAGE_MARGIN, y, size, font, color: TEXT_COLOUR });
     y -= LINE_GAP;
   };
-  for (const paragraph of text.replace(/\r\n?/g, '\n').split(/\n\s*\n/)) {
-    const trimmed = paragraph.trim();
-    if (trimmed === '') {
-      continue;
+  const paragraphs = text
+    .replace(/\r\n?/g, '\n')
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter((paragraph) => paragraph !== '');
+  for (const [index, trimmed] of paragraphs.entries()) {
+    if (signatureImage && index === paragraphs.length - 1) {
+      const scaled = signatureImage.scaleToFit(width, SIGNATURE_HEIGHT);
+      reserve(scaled.height);
+      page.drawImage(signatureImage, { x: PAGE_MARGIN, y, ...scaled });
+      y -= LINE_GAP;
     }
     const heading = trimmed.startsWith('# ');
     const size = heading ? HEADING_SIZE : BODY_SIZE;

@@ -251,6 +251,12 @@ const ACTIVE_VALUES = new Set(
   ['FileAttachment', 'Launch', 'JavaScript'].map((name) => PDFName.of(name)),
 );
 
+export async function firstPageImageCount(bytes: Uint8Array): Promise<number> {
+  const page = (await PDFDocument.load(bytes)).getPage(0);
+  const xobjects = page.node.Resources()?.lookup(PDFName.of('XObject'));
+  return xobjects instanceof PDFDict ? xobjects.keys().length : 0;
+}
+
 export async function activeContentIn(bytes: Uint8Array): Promise<string[]> {
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   const found = new Set<string>();

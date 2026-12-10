@@ -97,7 +97,9 @@ describe('renderEmploymentLetter', () => {
     expect(text).toContain(
       'Alice Wang is engaged by Serendipity Snow Inc., operating as Serendipity Snow School and Serendipity Ski and Snowboard Club, as a seasonal independent contractor',
     );
-    expect(text).toContain('Mount St. Louis Moonstone, Coldwater, Ontario');
+    expect(text).toContain(
+      'Mount St. Louis Moonstone, 24 Mount St. Louis Road West, Coldwater, Ontario L0K 1E0, and is an active instructor',
+    );
     expect(text).toContain(
       'Mount St. Louis Moonstone lists Serendipity Snow as an approved partner snow school at https://www.mountstlouis.com/partnered-clubs-and-groups/.',
     );

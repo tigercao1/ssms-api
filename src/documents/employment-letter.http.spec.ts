@@ -94,11 +94,22 @@ async function start(env: Record<string, string>) {
     assign(instructorId, 'completed');
     assign(instructorId, 'assigned', false);
   };
+  const verifyCertification = (instructorId: string) =>
+    subjects.uploads.push(
+      certificationUploadRow({
+        instructor_id: instructorId,
+        org: 'casi',
+        verified_level: 2,
+        verified_partial: false,
+        valid_until: '2027-11-30',
+      }),
+    );
   return {
     app,
     subjects,
     assign,
     completeOnboarding,
+    verifyCertification,
     http: () => request(app.getHttpServer()),
   };
 }
@@ -171,6 +182,7 @@ describe('employment letter (HTTP)', () => {
         email: 'alice@example.com',
       });
       ctx.completeOnboarding(alice.id);
+      ctx.verifyCertification(alice.id);
 
       const status = await ctx
         .http()
@@ -180,7 +192,7 @@ describe('employment letter (HTTP)', () => {
       expect(status.body).toEqual({
         state: 'ready',
         legalName: 'Alice Wang-Li',
-        certifications: [],
+        certifications: ['CASI Level 2'],
       });
 
       const res = await ctx
@@ -298,68 +310,6 @@ describe('employment letter (HTTP)', () => {
       expect(text).not.toMatch(/employ|full-time/i);
     });
 
-    it('leaves the certifications paragraph out when none is verified', async () => {
-      const alice = ctx.subjects.seedInstructor({
-        auth_user_id: INSTRUCTOR_USER_ID,
-        first_name: 'Alice',
-        last_name: 'Wang',
-      });
-      ctx.subjects.certifications.set(alice.id, [
-        { org: 'casi', track: 'regular', level: 2, is_partial: false },
-        { org: 'csia', track: 'regular', level: 2, is_partial: false },
-      ]);
-      ctx.subjects.uploads.push(
-        certificationUploadRow({
-          instructor_id: alice.id,
-          org: 'casi',
-          verified_level: null,
-        }),
-        certificationUploadRow({
-          instructor_id: alice.id,
-          org: 'csia',
-          verified_level: null,
-        }),
-      );
-      ctx.completeOnboarding(alice.id);
-
-      const status = await ctx
-        .http()
-        .get('/me/employment-letter')
-        .set('Authorization', INSTRUCTOR_AUTH)
-        .expect(200);
-      expect(status.body).toMatchObject({ certifications: [] });
-      const text = await letterText();
-      expect(text).toContain(
-        'https://www.mountstlouis.com/partnered-clubs-and-groups/. For verification, please contact us',
-      );
-      expect(text).not.toMatch(/holds the following|CASI|CSIA/);
-    });
-
-    it('leaves out an approval with no recorded partial flag', async () => {
-      const alice = ctx.subjects.seedInstructor({
-        auth_user_id: INSTRUCTOR_USER_ID,
-        first_name: 'Alice',
-        last_name: 'Wang',
-      });
-      ctx.subjects.uploads.push(
-        certificationUploadRow({
-          instructor_id: alice.id,
-          org: 'csia',
-          verified_level: 3,
-          verified_partial: null,
-          valid_until: '2027-11-30',
-        }),
-      );
-
-      const status = await ctx
-        .http()
-        .get('/me/employment-letter')
-        .set('Authorization', INSTRUCTOR_AUTH)
-        .expect(200);
-      expect(status.body).toMatchObject({ certifications: [] });
-      expect(await letterText()).not.toMatch(/holds the following|CSIA/);
-    });
-
     it('lists a single certification in the singular', async () => {
       const alice = ctx.subjects.seedInstructor({
         auth_user_id: INSTRUCTOR_USER_ID,
@@ -387,6 +337,7 @@ describe('employment letter (HTTP)', () => {
         first_name: 'Alice',
         last_name: 'Wang',
       });
+      ctx.verifyCertification(alice.id);
       const download = async () =>
         /Reference: (\S+)/.exec(
           await pdftotext(
@@ -407,11 +358,12 @@ describe('employment letter (HTTP)', () => {
       const first = await download();
       expect(await download()).toBe(first);
       ctx.subjects.instructors.delete(alice.id);
-      ctx.subjects.seedInstructor({
+      const again = ctx.subjects.seedInstructor({
         auth_user_id: INSTRUCTOR_USER_ID,
         first_name: 'Alice',
         last_name: 'Wang',
       });
+      ctx.verifyCertification(again.id);
       expect(await download()).not.toBe(first);
     });
 
@@ -420,11 +372,12 @@ describe('employment letter (HTTP)', () => {
       ['no last name', { first_name: 'Alice', last_name: null }],
       ['a blank first name', { first_name: '  ', last_name: 'Wang' }],
     ])('asks for the legal name when there are %s', async (_label, names) => {
-      ctx.subjects.seedInstructor({
+      const alice = ctx.subjects.seedInstructor({
         auth_user_id: INSTRUCTOR_USER_ID,
         display_name_en: 'Ally',
         ...names,
       });
+      ctx.verifyCertification(alice.id);
 
       const status = await ctx
         .http()
@@ -434,7 +387,7 @@ describe('employment letter (HTTP)', () => {
       expect(status.body).toEqual({
         state: 'legal_name_missing',
         legalName: null,
-        certifications: [],
+        certifications: ['CASI Level 2'],
       });
       const res = await ctx
         .http()
@@ -528,6 +481,40 @@ describe('employment letter (HTTP)', () => {
         ctx.subjects.certifications.set(alice.id, [
           { org: 'csia', track: 'regular', level: 2, is_partial: false },
         ]);
+        ctx.subjects.uploads.push(
+          ...uploads.map((overrides) =>
+            certificationUploadRow({
+              instructor_id: alice.id,
+              verified_level: 2,
+              verified_partial: false,
+              ...overrides,
+            }),
+          ),
+        );
+
+        await expectOnboardingIncomplete();
+      },
+    );
+
+    it.each<[string, Partial<CertificationUploadRow>[]]>([
+      ['no certification', []],
+      ['only a pending upload', [{ review_status: 'pending' }]],
+      ['only a rejected upload', [{ review_status: 'rejected' }]],
+      ['only an expired upload', [{ valid_until: '2026-10-14' }]],
+      ['only an approval with no verified level', [{ verified_level: null }]],
+      [
+        'only an approval with no recorded partial flag',
+        [{ verified_partial: null }],
+      ],
+    ])(
+      'asks for onboarding when the instructor has %s',
+      async (_label, uploads) => {
+        const alice = ctx.subjects.seedInstructor({
+          auth_user_id: INSTRUCTOR_USER_ID,
+          first_name: 'Alice',
+          last_name: 'Wang',
+        });
+        ctx.completeOnboarding(alice.id);
         ctx.subjects.uploads.push(
           ...uploads.map((overrides) =>
             certificationUploadRow({

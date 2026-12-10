@@ -28,7 +28,8 @@ the wording; no code change is needed.
 certificate(s) on file:" followed by one line per certification, for example "CASI Level 2 (snowboard
 instructor), valid until November 30, 2027". A certification counts only when its current upload is
 approved, has a verified level and is valid on the issue date; the verified level is printed, never
-the self-reported one. With none, the paragraph is left out entirely.
+the self-reported one. An instructor with no verified certification cannot get a letter (the status is
+`onboarding_incomplete`).
 
 Any other `{{...}}` in the template makes generation fail, so a typo is caught by the tests rather
 than printed on a letter.

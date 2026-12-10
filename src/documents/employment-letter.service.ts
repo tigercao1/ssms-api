@@ -49,11 +49,17 @@ export interface EmploymentLetterStatus {
 }
 
 export type InstructorEligibility =
-  | { state: 'ready'; instructor: DocumentInstructorRow; legalName: string }
+  | {
+      state: 'ready';
+      instructor: DocumentInstructorRow;
+      legalName: string;
+      certifications: VerifiedCertification[];
+    }
   | {
       state: 'legal_name_missing';
       instructor: DocumentInstructorRow;
       legalName: null;
+      certifications: VerifiedCertification[];
     }
   | {
       state: 'disabled' | 'not_eligible' | 'onboarding_incomplete';
@@ -121,28 +127,33 @@ export class EmploymentLetterService {
     if (!instructor.is_active || instructor.approval_status !== 'approved') {
       return { state: 'not_eligible', legalName: null };
     }
-    const lock = await this.onboarding.onboardingLockFor(
-      instructor,
-      this.seasons.today(),
-    );
+    const today = this.seasons.today();
+    const lock = await this.onboarding.onboardingLockFor(instructor, today);
     if (lock !== null) {
+      return { state: 'onboarding_incomplete', legalName: null };
+    }
+    const certifications = await this.verifiedCertifications(
+      instructor.id,
+      today,
+    );
+    if (certifications.length === 0) {
       return { state: 'onboarding_incomplete', legalName: null };
     }
     const legalName = strictLegalName(instructor);
     return legalName
-      ? { state: 'ready', instructor, legalName }
-      : { state: 'legal_name_missing', instructor, legalName: null };
+      ? { state: 'ready', instructor, legalName, certifications }
+      : {
+          state: 'legal_name_missing',
+          instructor,
+          legalName: null,
+          certifications,
+        };
   }
 
   async status(authUserId: string): Promise<EmploymentLetterStatus> {
     const eligibility = await this.eligibility(authUserId);
     const certifications =
-      'instructor' in eligibility
-        ? await this.verifiedCertifications(
-            eligibility.instructor.id,
-            this.seasons.today(),
-          )
-        : [];
+      'certifications' in eligibility ? eligibility.certifications : [];
     return {
       state: eligibility.state,
       legalName: eligibility.legalName,
@@ -170,12 +181,9 @@ export class EmploymentLetterService {
       case 'legal_name_missing':
         throw new ConflictException(LEGAL_NAME_REQUIRED);
     }
-    const { instructor, legalName } = eligibility;
+    const { instructor, legalName, certifications } = eligibility;
     const today = this.seasons.today();
-    const [season, certifications] = await Promise.all([
-      this.seasons.current(),
-      this.verifiedCertifications(instructor.id, today),
-    ]);
+    const season = await this.seasons.current();
     const reference = documentReference(
       this.config.getOrThrow<string>(REFERENCE_SECRET),
       'SSL',

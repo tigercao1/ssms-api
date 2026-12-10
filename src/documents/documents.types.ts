@@ -221,6 +221,7 @@ export interface CertificationUploadRow {
   reviewed_at: string | null;
   valid_until: string;
   verified_level: number | null;
+  verified_partial: boolean | null;
   expiry_reminder_sent_at: string | null;
   ai_result: Record<string, unknown> | null;
   ai_model: string | null;
@@ -247,6 +248,7 @@ export interface InstructorCertificationRow {
   org: CertOrg;
   track: CertTrack;
   level: number;
+  is_partial?: boolean;
 }
 
 export interface TemplateSummary {

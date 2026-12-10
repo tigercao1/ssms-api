@@ -1,13 +1,20 @@
-# PLACEHOLDER TEMPLATE: replace with the official SSnow employment letter
+# Confirmation of Engagement
 
 {{issue_date}}
+Reference: {{reference}}
 
 To whom it may concern,
 
-This letter confirms that {{legal_name}} is employed by SSnow as a ski and snowboard instructor for the {{season}} season ({{season_start}} to {{season_end}}).
+This letter confirms that {{legal_name}} is engaged by Serendipity Snow Inc., operating as Serendipity Snow School and Serendipity Ski and Snowboard Club, as a seasonal independent contractor working as a ski and snowboard instructor for the {{season}} season ({{season_start}} to {{season_end}}).
 
-Please contact SSnow if you need any further information.
+{{legal_name}} teaches ski and snowboard lessons for our school at Mount St. Louis Moonstone, 24 Mount St. Louis Road West, Coldwater, Ontario L0K 1E0, and is an active instructor with us as of the date of this letter. Mount St. Louis Moonstone lists Serendipity Snow as an approved partner snow school at https://www.mountstlouis.com/partnered-clubs-and-groups/.
+
+{{certifications}}
+
+For verification, please contact us at admin@ssnow.club or +1 647 521 6850.
 
 Sincerely,
 
-SSnow
+Wenyue Deng
+Chief Executive Officer
+Serendipity Snow Inc.

@@ -93,9 +93,12 @@ export class AdminCertificationUploadsService {
       reviewed_at: now.toISOString(),
     };
     if (dto.reviewStatus === 'approved') {
-      patch.verified_level = await this.declaredLevel(before);
+      const declared = await this.declaredCertification(before);
+      patch.verified_level = declared?.level ?? null;
+      patch.verified_partial = declared ? declared.is_partial === true : null;
     } else if (dto.reviewStatus === 'rejected') {
       patch.verified_level = null;
+      patch.verified_partial = null;
     }
     const fields: ReviewedField[] = ['review_status'];
     if (dto.reviewNote !== undefined) {
@@ -221,15 +224,14 @@ export class AdminCertificationUploadsService {
     });
   }
 
-  private async declaredLevel(
+  private async declaredCertification(
     row: CertificationUploadRow,
-  ): Promise<number | null> {
+  ): Promise<InstructorCertificationRow | undefined> {
     const certifications = await this.subjects.listCertifications(
       row.instructor_id,
     );
-    return (
-      certifications.find((c) => c.org === row.org && c.track === row.track)
-        ?.level ?? null
+    return certifications.find(
+      (c) => c.org === row.org && c.track === row.track,
     );
   }
 

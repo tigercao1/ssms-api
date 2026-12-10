@@ -80,6 +80,7 @@ export class InMemoryCertificationUploadsRepository extends CertificationUploads
       reviewed_by: null,
       reviewed_at: null,
       verified_level: null,
+      verified_partial: null,
       expiry_reminder_sent_at: null,
       ai_result: null,
       ai_model: null,

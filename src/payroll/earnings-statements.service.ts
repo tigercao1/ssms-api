@@ -34,6 +34,8 @@ export const STATEMENT_PERIOD_NOT_FOUND =
   'No paid earnings found for one or more of these pay periods';
 export const STATEMENT_OTHER_CURRENCY =
   'Earnings statements are issued in CAD only, and one or more of these pay periods include earnings in another currency';
+export const STATEMENT_NO_TAUGHT_LESSON =
+  'Earnings statements are only available for pay periods in which you taught a lesson';
 
 export interface EarningsStatementPeriod {
   id: string;
@@ -78,7 +80,7 @@ export class EarningsStatementsService {
     return {
       state: 'ready',
       periods: periods
-        .filter((period) => !period.hasOtherCurrency)
+        .filter((period) => !period.hasOtherCurrency && period.hasTaughtLesson)
         .map((period) => ({
           id: period.id,
           startsOn: period.startsOn,
@@ -118,6 +120,9 @@ export class EarningsStatementsService {
     }
     if (chosen.some((period) => period.hasOtherCurrency)) {
       throw new ConflictException(STATEMENT_OTHER_CURRENCY);
+    }
+    if (chosen.some((period) => !period.hasTaughtLesson)) {
+      throw new ConflictException(STATEMENT_NO_TAUGHT_LESSON);
     }
     const issueDate = localDate(this.now());
     const secret = this.letters.referenceSecret();

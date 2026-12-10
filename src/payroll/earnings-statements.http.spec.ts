@@ -42,6 +42,7 @@ import {
   EARNINGS_STATEMENTS_NOT_ELIGIBLE,
   EarningsStatementsService,
   type EarningsStatementsResponse,
+  STATEMENT_NO_TAUGHT_LESSON,
   STATEMENT_OTHER_CURRENCY,
   STATEMENT_PERIOD_NOT_FOUND,
 } from './earnings-statements.service';
@@ -428,6 +429,69 @@ describe('earnings statements (HTTP)', () => {
       ).replace(/\s+/g, ' ');
       expect(text).toContain('Year-to-date gross (2026) $85.50');
       expect(text).not.toContain('US clinic');
+    });
+
+    it('leaves out and refuses a period with only adjustments, and keeps it in the year to date', async () => {
+      seedInstructor();
+      const [adjustmentOnly] = await ctx.repo.ensurePeriods([
+        { starts_on: '2025-12-01', ends_on: '2025-12-14' },
+      ]);
+      await ctx.payroll.addAdjustment(
+        adjustmentOnly.id,
+        { instructorId: ADA_ID, description: 'Training day', amount: 40 },
+        ACTOR,
+      );
+      await ctx.payroll.finalize(
+        adjustmentOnly.id,
+        { paidOn: '2026-01-02' },
+        ACTOR,
+      );
+
+      const body = (await list().expect(200))
+        .body as EarningsStatementsResponse;
+      expect(body.periods.map((p) => p.id)).toEqual([january.id, december.id]);
+      for (const ids of [
+        adjustmentOnly.id,
+        `${january.id},${adjustmentOnly.id}`,
+      ]) {
+        const refused = await pdf(ids).expect(409);
+        expect(refused.body).toMatchObject({
+          message: STATEMENT_NO_TAUGHT_LESSON,
+        });
+      }
+      const res = await pdf(january.id).buffer(true).parse(binary).expect(200);
+      const text = (
+        await pdftotext(new Uint8Array(res.body as Buffer))
+      ).replace(/\s+/g, ' ');
+      expect(text).toContain('Clinic bonus $25.50');
+      expect(text).toContain('Year-to-date gross (2026) $125.50');
+      expect(text).not.toContain('Training day');
+    });
+
+    it('leaves out and refuses a period with only a late cancellation', async () => {
+      seedInstructor();
+      for (const cls of ctx.repo.classes) {
+        if (cls.instructor_id === ADA_ID) {
+          cls.status = 'cancelled';
+        }
+      }
+      await ctx.payroll.finalize(open.id, { paidOn: '2026-01-30' }, ACTOR);
+      expect(
+        ctx.repo.lineRows
+          .filter((l) => l.period_id === open.id)
+          .map((l) => [l.kind, l.amount, l.flags]),
+      ).toEqual([
+        ['class', expect.anything(), ['late_cancel']],
+        ['class', expect.anything(), ['late_cancel']],
+      ]);
+
+      const body = (await list().expect(200))
+        .body as EarningsStatementsResponse;
+      expect(body.periods.map((p) => p.id)).toEqual([january.id, december.id]);
+      const refused = await pdf(open.id).expect(409);
+      expect(refused.body).toMatchObject({
+        message: STATEMENT_NO_TAUGHT_LESSON,
+      });
     });
 
     it('refuses periods that are open, unknown or have nothing for this instructor', async () => {

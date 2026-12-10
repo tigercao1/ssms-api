@@ -160,6 +160,35 @@ describe('paidPeriods', () => {
       [cad.id, 'CAD', false, 6000, 1],
     ]);
   });
+  it('marks a period as taught only when it has a CAD lesson that was not a late cancel', () => {
+    const taught = period('2025-12-01', '2025-12-19');
+    const adjustmentOnly = period('2025-12-15', '2026-01-02');
+    const lateCancelOnly = period('2025-12-29', '2026-01-16');
+    const otherCurrencyLesson = period('2026-01-12', '2026-01-30');
+    const adjustment = { kind: 'adjustment' as const, class_id: null };
+    const periods = paidPeriods([
+      line(taught),
+      line(taught, adjustment),
+      line(adjustmentOnly, adjustment),
+      line(lateCancelOnly, {
+        class_status: 'cancelled',
+        amount: '-60.00',
+        flags: ['late_cancel'],
+      }),
+      line(lateCancelOnly, {
+        amount: '-60.00',
+        flags: ['late_cancel', 'reassigned'],
+      }),
+      line(otherCurrencyLesson, { currency: 'USD' }),
+      line(otherCurrencyLesson, adjustment),
+    ]);
+    expect(periods.map((p) => [p.id, p.hasTaughtLesson])).toEqual([
+      [otherCurrencyLesson.id, false],
+      [lateCancelOnly.id, false],
+      [adjustmentOnly.id, false],
+      [taught.id, true],
+    ]);
+  });
 });
 
 describe('yearToDateCents', () => {

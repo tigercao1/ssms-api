@@ -1,5 +1,6 @@
 import type { VerifiedCertification } from '../documents/verified-certifications';
 import type { RateUnit } from '../lessons/pay-rates';
+import { LATE_CANCEL } from './payroll-lines';
 import { localDate } from './payroll-time';
 import type { InstructorLineRow } from './payroll.repository';
 
@@ -19,6 +20,7 @@ export interface PaidPeriod {
   paidOn: string;
   currency: string;
   hasOtherCurrency: boolean;
+  hasTaughtLesson: boolean;
   grossCents: number;
   lines: StatementLine[];
 }
@@ -77,6 +79,10 @@ function toStatementLine(row: InstructorLineRow): StatementLine {
   };
 }
 
+function isTaughtLesson(row: InstructorLineRow): boolean {
+  return row.kind === 'class' && !row.flags.includes(LATE_CANCEL);
+}
+
 function byLine(a: InstructorLineRow, b: InstructorLineRow): number {
   const rank = (row: InstructorLineRow) => (row.kind === 'class' ? 0 : 1);
   return (
@@ -113,6 +119,7 @@ export function paidPeriods(rows: InstructorLineRow[]): PaidPeriod[] {
         paidOn: period.paid_on as string,
         currency: STATEMENT_CURRENCY,
         hasOtherCurrency: statementRows.length < periodRows.length,
+        hasTaughtLesson: statementRows.some(isTaughtLesson),
         grossCents: lines.reduce((sum, line) => sum + line.amountCents, 0),
         lines,
       };

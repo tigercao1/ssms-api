@@ -138,9 +138,23 @@ describe('earnings statements (HTTP)', () => {
       status,
     });
 
-  const seedInstructor = (overrides: object = {}) => {
+  const seedInstructor = (
+    overrides: object = {},
+    { verified = true }: { verified?: boolean } = {},
+  ) => {
     assign('completed');
     assign('assigned', false);
+    if (verified) {
+      ctx.subjects.uploads.push(
+        certificationUploadRow({
+          instructor_id: ADA_ID,
+          org: 'casi',
+          verified_level: 2,
+          verified_partial: false,
+          valid_until: '2027-11-30',
+        }),
+      );
+    }
     return ctx.subjects.seedInstructor({
       id: ADA_ID,
       auth_user_id: INSTRUCTOR_USER_ID,
@@ -254,7 +268,7 @@ describe('earnings statements (HTTP)', () => {
         .map((page) => page.replace(/\s+/g, ' '));
       expect(first).toContain('Ada Lin');
       expect(first).toContain('ada@example.com');
-      expect(first).toContain('Role: Ski and snowboard instructor');
+      expect(first).toContain('Role: Snowboard instructor, CASI Level 2');
       expect(first).toMatch(/SSE-20251215-[0-9A-F]{6}/);
       expect(first).toContain('Issue date January 20, 2026');
       expect(first).toContain('Pay period Dec 15, 2025 to Dec 28, 2025');
@@ -430,6 +444,14 @@ describe('earnings statements (HTTP)', () => {
         first_name: 'Bo',
         last_name: 'Chen',
       });
+      ctx.subjects.uploads.push(
+        certificationUploadRow({
+          instructor_id: BO_ID,
+          org: 'csia',
+          verified_level: 1,
+          verified_partial: false,
+        }),
+      );
       await pdf(december.id).expect(404);
     });
 
@@ -483,6 +505,35 @@ describe('earnings statements (HTTP)', () => {
         ctx.subjects.certifications.set(ADA_ID, [
           { org: 'csia', track: 'regular', level: 2, is_partial: false },
         ]);
+        ctx.subjects.uploads.push(
+          ...uploads.map((overrides) =>
+            certificationUploadRow({
+              instructor_id: ADA_ID,
+              verified_level: 2,
+              verified_partial: false,
+              ...overrides,
+            }),
+          ),
+        );
+
+        await expectOnboardingIncomplete();
+      },
+    );
+
+    it.each<[string, Partial<CertificationUploadRow>[]]>([
+      ['no certification', []],
+      ['only a pending upload', [{ review_status: 'pending' }]],
+      ['only a rejected upload', [{ review_status: 'rejected' }]],
+      ['only an expired upload', [{ valid_until: '2026-01-19' }]],
+      ['only an approval with no verified level', [{ verified_level: null }]],
+      [
+        'only an approval with no recorded partial flag',
+        [{ verified_partial: null }],
+      ],
+    ])(
+      'asks for onboarding when the instructor has %s',
+      async (_label, uploads) => {
+        seedInstructor({}, { verified: false });
         ctx.subjects.uploads.push(
           ...uploads.map((overrides) =>
             certificationUploadRow({

@@ -9,6 +9,7 @@ import {
   InMemoryDocumentAssignmentsRepository,
   InMemoryDocumentSubjectsRepository,
   InMemoryDocumentTemplatesRepository,
+  InMemoryEmploymentLetterIssuesRepository,
   startDocumentsApp,
   UNVERIFIED_AUTH,
 } from '../../test/helpers/documents-fakes';
@@ -28,6 +29,7 @@ import { DocumentAssignmentsRepository } from '../documents/document-assignments
 import { DocumentSubjectsRepository } from '../documents/document-subjects.repository';
 import { DocumentTemplatesRepository } from '../documents/document-templates.repository';
 import type { CertificationUploadRow } from '../documents/documents.types';
+import { EmploymentLetterIssuesRepository } from '../documents/employment-letter-issues.repository';
 import {
   EMPLOYMENT_LETTER_FLAG,
   EmploymentLetterService,
@@ -89,6 +91,10 @@ async function build(env: Record<string, string>) {
         ),
         { provide: PayrollRepository, useValue: repo },
         { provide: DocumentSubjectsRepository, useValue: subjects },
+        {
+          provide: EmploymentLetterIssuesRepository,
+          useValue: new InMemoryEmploymentLetterIssuesRepository(),
+        },
         { provide: DocumentTemplatesRepository, useValue: templates },
         { provide: DocumentAssignmentsRepository, useValue: assignments },
         { provide: AuditService, useValue: recordingAudit() },

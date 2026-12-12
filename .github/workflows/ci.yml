@@ -189,6 +189,9 @@ jobs:
       - name: Bug report checks
         run: psql -v ON_ERROR_STOP=1 -f supabase/ci/bug_reports_checks.sql
 
+      - name: Employment letter issue checks
+        run: psql -v ON_ERROR_STOP=1 -f supabase/ci/employment_letter_issues_checks.sql
+
       # Mirrors what the post-merge job does to dev and prod: the base branch's
       # migrations are already applied, and only this PR's new files run.
       - name: Apply on top of base branch (PRs only)

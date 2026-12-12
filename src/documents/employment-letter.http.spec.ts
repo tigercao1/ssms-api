@@ -10,6 +10,7 @@ import {
   InMemoryDocumentAssignmentsRepository,
   InMemoryDocumentSubjectsRepository,
   InMemoryDocumentTemplatesRepository,
+  InMemoryEmploymentLetterIssuesRepository,
   startDocumentsApp,
   UNVERIFIED_AUTH,
 } from '../../test/helpers/documents-fakes';
@@ -26,12 +27,14 @@ import { DocumentAssignmentsRepository } from './document-assignments.repository
 import { DocumentSubjectsRepository } from './document-subjects.repository';
 import { DocumentTemplatesRepository } from './document-templates.repository';
 import type { CertificationUploadRow } from './documents.types';
+import { EmploymentLetterIssuesRepository } from './employment-letter-issues.repository';
 import {
   EMPLOYMENT_LETTER_DISABLED,
   EMPLOYMENT_LETTER_FLAG,
   EMPLOYMENT_LETTER_NOT_ELIGIBLE,
   EmploymentLetterService,
   LEGAL_NAME_REQUIRED,
+  LETTER_LIMIT_REACHED,
   LETTER_SIGNATURE,
   LETTER_SIGNATURE_INVALID,
   ONBOARDING_INCOMPLETE,
@@ -45,6 +48,12 @@ import { MeEmploymentLetterController } from './me-employment-letter.controller'
 import { PdfWorkQueue } from './pdf-work-queue';
 
 jest.setTimeout(30_000);
+
+const UNUSED_LETTERS = {
+  lettersPerSeason: 2,
+  lettersRemaining: 2,
+  issuedToday: false,
+};
 
 const binary = (
   res: request.Response,
@@ -62,6 +71,8 @@ async function start(env: Record<string, string>) {
     templates,
     subjects,
   );
+  const issues = new InMemoryEmploymentLetterIssuesRepository();
+  let now = new Date('2026-10-15T16:00:00Z');
   const app = await startDocumentsApp(
     Test.createTestingModule({
       controllers: [MeEmploymentLetterController],
@@ -69,8 +80,12 @@ async function start(env: Record<string, string>) {
         EmploymentLetterService,
         MeDocumentsService,
         PdfWorkQueue,
-        ...seasonsProviders(seasonsRepo('2025/26', '2026/27')),
+        ...seasonsProviders(
+          seasonsRepo('2025/26', '2026/27', '2027/28'),
+          () => now,
+        ),
         { provide: DocumentSubjectsRepository, useValue: subjects },
+        { provide: EmploymentLetterIssuesRepository, useValue: issues },
         { provide: DocumentTemplatesRepository, useValue: templates },
         { provide: DocumentAssignmentsRepository, useValue: assignments },
         { provide: AuditService, useValue: recordingAudit() },
@@ -112,6 +127,10 @@ async function start(env: Record<string, string>) {
   return {
     app,
     subjects,
+    issues,
+    setToday: (isoDate: string) => {
+      now = new Date(`${isoDate}T16:00:00Z`);
+    },
     assign,
     completeOnboarding,
     verifyCertification,
@@ -146,6 +165,7 @@ describe('employment letter (HTTP)', () => {
         state: 'disabled',
         legalName: null,
         certifications: [],
+        ...UNUSED_LETTERS,
       });
     });
 
@@ -198,6 +218,7 @@ describe('employment letter (HTTP)', () => {
         state: 'ready',
         legalName: 'Alice Wang-Li',
         certifications: ['CASI Level 2'],
+        ...UNUSED_LETTERS,
       });
 
       const res = await ctx
@@ -307,6 +328,7 @@ describe('employment letter (HTTP)', () => {
         state: 'ready',
         legalName: 'Alice Wang',
         certifications: ['CSIA Level 3 Partial', 'CASI Level 2'],
+        ...UNUSED_LETTERS,
       });
       const text = await letterText();
       expect(text).toContain(
@@ -373,6 +395,136 @@ describe('employment letter (HTTP)', () => {
       expect(await download()).not.toBe(first);
     });
 
+    describe('issuance limit', () => {
+      const status = async () =>
+        (
+          await ctx
+            .http()
+            .get('/me/employment-letter')
+            .set('Authorization', INSTRUCTOR_AUTH)
+            .expect(200)
+        ).body as Record<string, unknown>;
+      const reference = async () =>
+        /Reference: (\S+)/.exec(await letterText())?.[1];
+      const seedAlice = (
+        names = { first_name: 'Alice', last_name: 'Wang' },
+      ) => {
+        const alice = ctx.subjects.seedInstructor({
+          auth_user_id: INSTRUCTOR_USER_ID,
+          ...names,
+        });
+        ctx.verifyCertification(alice.id);
+        return alice;
+      };
+
+      it('refuses a third issue date in the season with 429', async () => {
+        seedAlice();
+        await reference();
+        ctx.setToday('2026-11-20');
+        await reference();
+        expect(await status()).toMatchObject({
+          state: 'ready',
+          lettersPerSeason: 2,
+          lettersRemaining: 0,
+          issuedToday: true,
+        });
+
+        ctx.setToday('2026-12-01');
+        expect(await status()).toEqual({
+          state: 'limit_reached',
+          legalName: 'Alice Wang',
+          certifications: ['CASI Level 2'],
+          lettersPerSeason: 2,
+          lettersRemaining: 0,
+          issuedToday: false,
+        });
+        const res = await ctx
+          .http()
+          .get('/me/employment-letter/letter.pdf')
+          .set('Authorization', INSTRUCTOR_AUTH)
+          .expect(429);
+        expect(res.body).toMatchObject({ message: LETTER_LIMIT_REACHED });
+        expect(ctx.issues.rows.map((row) => row.issuedOn)).toEqual([
+          '2026-10-15',
+          '2026-11-20',
+        ]);
+      });
+
+      it('does not count a same-day re-download and returns the same reference', async () => {
+        const alice = seedAlice();
+        const first = await reference();
+        expect(await status()).toMatchObject({
+          state: 'ready',
+          lettersRemaining: 1,
+          issuedToday: true,
+        });
+        expect(await reference()).toBe(first);
+        expect(await status()).toMatchObject({ lettersRemaining: 1 });
+        expect(ctx.issues.rows).toEqual([
+          {
+            instructorId: alice.id,
+            seasonKey: '2026/27',
+            issuedOn: '2026-10-15',
+            reference: first,
+          },
+        ]);
+      });
+
+      it('still serves a date already issued once the season is used up', async () => {
+        seedAlice();
+        const first = await reference();
+        ctx.setToday('2026-11-20');
+        await reference();
+        ctx.setToday('2026-10-15');
+        expect(await status()).toMatchObject({
+          state: 'ready',
+          lettersRemaining: 0,
+          issuedToday: true,
+        });
+        expect(await reference()).toBe(first);
+      });
+
+      it('resets the count in a new season', async () => {
+        seedAlice();
+        await reference();
+        ctx.setToday('2026-11-20');
+        await reference();
+        ctx.setToday('2027-05-15');
+        expect(await status()).toMatchObject({
+          state: 'ready',
+          lettersRemaining: 2,
+          issuedToday: false,
+        });
+        await reference();
+        expect(ctx.issues.rows.map((row) => row.seasonKey)).toEqual([
+          '2026/27',
+          '2026/27',
+          '2027/28',
+        ]);
+      });
+
+      it('asks for the legal name ahead of the limit', async () => {
+        const alice = seedAlice({ first_name: 'Alice', last_name: null });
+        for (const issuedOn of ['2026-10-01', '2026-10-02']) {
+          ctx.issues.rows.push({
+            instructorId: alice.id,
+            seasonKey: '2026/27',
+            issuedOn,
+            reference: 'SSL-X',
+          });
+        }
+        expect(await status()).toMatchObject({
+          state: 'legal_name_missing',
+          lettersRemaining: 0,
+        });
+        await ctx
+          .http()
+          .get('/me/employment-letter/letter.pdf')
+          .set('Authorization', INSTRUCTOR_AUTH)
+          .expect(409);
+      });
+    });
+
     it.each([
       ['no names', { first_name: null, last_name: null }],
       ['no last name', { first_name: 'Alice', last_name: null }],
@@ -394,6 +546,7 @@ describe('employment letter (HTTP)', () => {
         state: 'legal_name_missing',
         legalName: null,
         certifications: ['CASI Level 2'],
+        ...UNUSED_LETTERS,
       });
       const res = await ctx
         .http()
@@ -427,6 +580,7 @@ describe('employment letter (HTTP)', () => {
           state: 'not_eligible',
           legalName: null,
           certifications: [],
+          ...UNUSED_LETTERS,
         });
         const res = await ctx
           .http()
@@ -449,6 +603,7 @@ describe('employment letter (HTTP)', () => {
         state: 'onboarding_incomplete',
         legalName: null,
         certifications: [],
+        ...UNUSED_LETTERS,
       });
       const res = await ctx
         .http()

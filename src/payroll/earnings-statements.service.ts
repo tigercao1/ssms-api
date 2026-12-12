@@ -8,14 +8,19 @@ import {
 } from '@nestjs/common';
 import {
   EmploymentLetterService,
-  type EmploymentLetterState,
+  type InstructorEligibility,
   ONBOARDING_INCOMPLETE,
 } from '../documents/employment-letter.service';
 import { documentReference } from '../documents/letterhead';
 import { PdfWorkQueue } from '../documents/pdf-work-queue';
+import {
+  EarningsStatementIssuesRepository,
+  type StatementIssueRow,
+} from './earnings-statement-issues.repository';
 import { renderEarningsStatements } from './earnings-statement-pdf';
 import {
   type EarningsStatement,
+  type PaidPeriod,
   paidPeriods,
   statementRole,
   yearToDateCents,
@@ -42,12 +47,13 @@ export interface EarningsStatementPeriod {
   startsOn: string;
   endsOn: string;
   paidOn: string;
+  issuedOn: string | null;
   gross: number;
   currency: string;
 }
 
 export interface EarningsStatementsResponse {
-  state: EmploymentLetterState;
+  state: InstructorEligibility['state'];
   periods: EarningsStatementPeriod[];
 }
 
@@ -64,6 +70,7 @@ export class EarningsStatementsService {
     private readonly letters: EmploymentLetterService,
     private readonly repo: PayrollRepository,
     private readonly pdfQueue: PdfWorkQueue,
+    private readonly issues: EarningsStatementIssuesRepository,
     @Optional() @Inject(PAYROLL_CLOCK) clock?: () => Date,
   ) {
     this.now = clock ?? (() => new Date());
@@ -74,9 +81,12 @@ export class EarningsStatementsService {
     if (eligibility.state !== 'ready') {
       return { state: eligibility.state, periods: [] };
     }
-    const periods = paidPeriods(
-      await this.repo.linesForInstructor(eligibility.instructor.id),
-    );
+    const instructorId = eligibility.instructor.id;
+    const [lines, issues] = await Promise.all([
+      this.repo.linesForInstructor(instructorId),
+      this.storedIssues(instructorId),
+    ]);
+    const periods = paidPeriods(lines);
     return {
       state: 'ready',
       periods: periods
@@ -86,6 +96,7 @@ export class EarningsStatementsService {
           startsOn: period.startsOn,
           endsOn: period.endsOn,
           paidOn: period.paidOn,
+          issuedOn: currentIssue(period, issues)?.issued_on ?? null,
           gross: period.grossCents / 100,
           currency: period.currency,
         })),
@@ -124,24 +135,52 @@ export class EarningsStatementsService {
     if (chosen.some((period) => !period.hasTaughtLesson)) {
       throw new ConflictException(STATEMENT_NO_TAUGHT_LESSON);
     }
-    const issueDate = localDate(this.now());
+    const today = localDate(this.now());
     const secret = this.letters.referenceSecret();
-    const payeeRole = statementRole(
-      await this.letters.verifiedCertifications(instructor.id, issueDate),
+    const stored = await this.storedIssues(instructor.id);
+    const issued = await Promise.all(
+      chosen.map(async (period) => {
+        const current = currentIssue(period, stored);
+        if (current) {
+          return current;
+        }
+        const reissue = stored.has(period.id) ? [period.finalizedAt] : [];
+        return this.issues.issue({
+          instructorId: instructor.id,
+          periodId: period.id,
+          periodFinalizedAt: period.finalizedAt,
+          issuedOn: today,
+          statementNo: documentReference(
+            secret,
+            'SSE',
+            period.startsOn,
+            period.id,
+            instructor.id,
+            ...reissue,
+          ),
+        });
+      }),
     );
-    const statements: EarningsStatement[] = chosen.map((period) => ({
-      ...period,
-      number: documentReference(
-        secret,
-        'SSE',
-        period.startsOn,
-        period.id,
-        instructor.id,
+    const issueDates = [...new Set(issued.map((issue) => issue.issued_on))];
+    const roles = new Map(
+      await Promise.all(
+        issueDates.map(
+          async (date): Promise<[string, string]> => [
+            date,
+            statementRole(
+              await this.letters.verifiedCertifications(instructor.id, date),
+            ),
+          ],
+        ),
       ),
-      issueDate,
+    );
+    const statements: EarningsStatement[] = chosen.map((period, index) => ({
+      ...period,
+      number: issued[index].statement_no,
+      issueDate: issued[index].issued_on,
       payeeName: legalName,
       payeeEmail: instructor.email,
-      payeeRole,
+      payeeRole: roles.get(issued[index].issued_on) as string,
       ytdYear: period.paidOn.slice(0, 4),
       ytdCents: yearToDateCents(periods, period),
     }));
@@ -152,4 +191,22 @@ export class EarningsStatementsService {
     const last = chosen[chosen.length - 1].endsOn;
     return { filename: `earnings-statement-${first}_${last}.pdf`, bytes };
   }
+
+  private async storedIssues(
+    instructorId: string,
+  ): Promise<Map<string, StatementIssueRow>> {
+    const rows = await this.issues.forInstructor(instructorId);
+    return new Map(rows.map((row) => [row.period_id, row]));
+  }
+}
+
+function currentIssue(
+  period: PaidPeriod,
+  issues: Map<string, StatementIssueRow>,
+): StatementIssueRow | null {
+  const issue = issues.get(period.id);
+  return issue &&
+    Date.parse(issue.period_finalized_at) === Date.parse(period.finalizedAt)
+    ? issue
+    : null;
 }

@@ -5,6 +5,11 @@ import {
 import type { ClassStatus } from '../../src/lessons/lessons.types';
 import type { RateUnit } from '../../src/lessons/pay-rates';
 import type { PayRateRow } from '../../src/lessons/pay-rates.repository';
+import {
+  EarningsStatementIssuesRepository,
+  type NewStatementIssue,
+  type StatementIssueRow,
+} from '../../src/payroll/earnings-statement-issues.repository';
 import { daysBetween, localDate } from '../../src/payroll/payroll-time';
 import {
   type AdjustmentInsert,
@@ -535,6 +540,36 @@ export class InMemoryPayrollRepository extends PayrollRepository {
         .filter((p) => startsOn.includes(p.starts_on))
         .map((p) => ({ ...p })),
     );
+  }
+}
+
+export class InMemoryEarningsStatementIssuesRepository extends EarningsStatementIssuesRepository {
+  readonly rows = new Map<string, StatementIssueRow>();
+
+  forInstructor(instructorId: string): Promise<StatementIssueRow[]> {
+    return Promise.resolve(
+      [...this.rows.entries()]
+        .filter(([key]) => key.startsWith(`${instructorId}|`))
+        .map(([, row]) => ({ ...row })),
+    );
+  }
+
+  issue(issue: NewStatementIssue): Promise<StatementIssueRow> {
+    const key = `${issue.instructorId}|${issue.periodId}`;
+    const stored = this.rows.get(key);
+    if (
+      !stored ||
+      Date.parse(stored.period_finalized_at) <
+        Date.parse(issue.periodFinalizedAt)
+    ) {
+      this.rows.set(key, {
+        period_id: issue.periodId,
+        statement_no: issue.statementNo,
+        issued_on: issue.issuedOn,
+        period_finalized_at: issue.periodFinalizedAt,
+      });
+    }
+    return Promise.resolve({ ...(this.rows.get(key) as StatementIssueRow) });
   }
 }
 

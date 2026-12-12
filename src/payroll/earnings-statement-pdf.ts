@@ -273,6 +273,12 @@ export async function renderEarningsStatements(
   statements: EarningsStatement[],
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
+  const lastIssueDate = statements.map((s) => s.issueDate).sort()[
+    statements.length - 1
+  ];
+  const issuedAt = new Date(`${lastIssueDate}T00:00:00Z`);
+  doc.setCreationDate(issuedAt);
+  doc.setModificationDate(issuedAt);
   doc.registerFontkit(fontkit);
   doc.setTitle(STATEMENT_TITLE);
   doc.setAuthor(ISSUER.legalName);

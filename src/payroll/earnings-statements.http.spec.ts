@@ -16,6 +16,7 @@ import {
 import {
   ADA_ID,
   BO_ID,
+  InMemoryEarningsStatementIssuesRepository,
   InMemoryPayrollRepository,
 } from '../../test/helpers/payroll-fakes';
 import { pdftotext } from '../../test/helpers/pdf-render';
@@ -48,6 +49,7 @@ import {
   STATEMENT_OTHER_CURRENCY,
   STATEMENT_PERIOD_NOT_FOUND,
 } from './earnings-statements.service';
+import { EarningsStatementIssuesRepository } from './earnings-statement-issues.repository';
 import { MeEarningsStatementsController } from './me-earnings-statements.controller';
 import { addDays } from './payroll-time';
 import { PayrollRepository } from './payroll.repository';
@@ -70,6 +72,8 @@ const binary = (
 
 async function build(env: Record<string, string>) {
   const repo = new InMemoryPayrollRepository();
+  const issues = new InMemoryEarningsStatementIssuesRepository();
+  let now = new Date(NOW);
   const subjects = new InMemoryDocumentSubjectsRepository();
   const templates = new InMemoryDocumentTemplatesRepository();
   const assignments = new InMemoryDocumentAssignmentsRepository(
@@ -85,11 +89,9 @@ async function build(env: Record<string, string>) {
         MeDocumentsService,
         PayrollService,
         PdfWorkQueue,
-        ...seasonsProviders(
-          seasonsRepo('2025/26', '2026/27'),
-          () => new Date(NOW),
-        ),
+        ...seasonsProviders(seasonsRepo('2025/26', '2026/27'), () => now),
         { provide: PayrollRepository, useValue: repo },
+        { provide: EarningsStatementIssuesRepository, useValue: issues },
         { provide: DocumentSubjectsRepository, useValue: subjects },
         {
           provide: EmploymentLetterIssuesRepository,
@@ -98,7 +100,7 @@ async function build(env: Record<string, string>) {
         { provide: DocumentTemplatesRepository, useValue: templates },
         { provide: DocumentAssignmentsRepository, useValue: assignments },
         { provide: AuditService, useValue: recordingAudit() },
-        { provide: PAYROLL_CLOCK, useValue: () => new Date(NOW) },
+        { provide: PAYROLL_CLOCK, useValue: () => now },
         {
           provide: ConfigService,
           useValue: {
@@ -112,6 +114,10 @@ async function build(env: Record<string, string>) {
   return {
     app,
     repo,
+    issues,
+    setNow: (iso: string) => {
+      now = new Date(iso);
+    },
     subjects,
     templates,
     assignments,
@@ -241,6 +247,7 @@ describe('earnings statements (HTTP)', () => {
             startsOn: '2025-12-29',
             endsOn: '2026-01-11',
             paidOn: '2026-01-16',
+            issuedOn: null,
             gross: 85.5,
             currency: 'CAD',
           },
@@ -249,6 +256,7 @@ describe('earnings statements (HTTP)', () => {
             startsOn: '2025-12-15',
             endsOn: '2025-12-28',
             paidOn: '2025-12-31',
+            issuedOn: null,
             gross: 61.1,
             currency: 'CAD',
           },
@@ -355,6 +363,82 @@ describe('earnings statements (HTTP)', () => {
       const first = await number();
       expect(first).toBeDefined();
       expect(await number()).toBe(first);
+    });
+
+    const download = async (periods: string) =>
+      new Uint8Array(
+        (await pdf(periods).buffer(true).parse(binary).expect(200))
+          .body as Buffer,
+      );
+    const details = async (bytes: Uint8Array) => {
+      const text = (await pdftotext(bytes)).replace(/\s+/g, ' ');
+      return {
+        number: /(SSE-\d{8}-[0-9A-F]{6})/.exec(text)?.[1],
+        issueDate: /Issue date (\w+ \d+, \d{4})/.exec(text)?.[1],
+      };
+    };
+
+    it('keeps the issue date and number, byte for byte, on a later download', async () => {
+      seedInstructor();
+      const first = await download(december.id);
+      const issue = await details(first);
+      expect(issue.number).toMatch(/^SSE-20251215-[0-9A-F]{6}$/);
+      expect(issue.issueDate).toBe('January 20, 2026');
+      const pdfDoc = await PDFDocument.load(first, {
+        updateMetadata: false,
+      });
+      expect(pdfDoc.getCreationDate()).toEqual(
+        new Date('2026-01-20T00:00:00Z'),
+      );
+      expect(pdfDoc.getModificationDate()).toEqual(
+        new Date('2026-01-20T00:00:00Z'),
+      );
+
+      ctx.setNow('2026-03-02T17:00:00Z');
+      expect(Buffer.from(await download(december.id))).toEqual(
+        Buffer.from(first),
+      );
+      const body = (await list().expect(200))
+        .body as EarningsStatementsResponse;
+      expect(body.periods.map((p) => [p.id, p.issuedOn])).toEqual([
+        [january.id, null],
+        [december.id, '2026-01-20'],
+      ]);
+    });
+
+    it('issues each period on its own date when downloaded together later', async () => {
+      seedInstructor();
+      const december1 = await details(await download(december.id));
+      ctx.setNow('2026-03-02T17:00:00Z');
+      const [first, second] = (
+        await pdftotext(await download(`${january.id},${december.id}`))
+      )
+        .split('\f')
+        .filter((page) => page.trim() !== '')
+        .map((page) => page.replace(/\s+/g, ' '));
+      expect(first).toContain(december1.number);
+      expect(first).toContain('Issue date January 20, 2026');
+      expect(second).toContain('Issue date March 2, 2026');
+    });
+
+    it('issues a new statement after the period is reopened and finalized again', async () => {
+      seedInstructor();
+      const before = await details(await download(december.id));
+      await ctx.payroll.reopen(december.id, ACTOR);
+      ctx.setNow('2026-02-10T17:00:00Z');
+      await ctx.payroll.finalize(december.id, { paidOn: '2026-02-06' }, ACTOR);
+
+      const body = (await list().expect(200))
+        .body as EarningsStatementsResponse;
+      expect(body.periods.find((p) => p.id === december.id)?.issuedOn).toBe(
+        null,
+      );
+      const after = await details(await download(december.id));
+      expect(after.issueDate).toBe('February 10, 2026');
+      expect(after.number).toMatch(/^SSE-20251215-[0-9A-F]{6}$/);
+      expect(after.number).not.toBe(before.number);
+      ctx.setNow('2026-02-11T17:00:00Z');
+      expect(await details(await download(december.id))).toEqual(after);
     });
 
     it('follows an admin change to the payment date', async () => {

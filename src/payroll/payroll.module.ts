@@ -1,5 +1,9 @@
 import { Module } from '@nestjs/common';
 import { DocumentsModule } from '../documents/documents.module';
+import {
+  EarningsStatementIssuesRepository,
+  SupabaseEarningsStatementIssuesRepository,
+} from './earnings-statement-issues.repository';
 import { EarningsStatementsService } from './earnings-statements.service';
 import { MeEarningsStatementsController } from './me-earnings-statements.controller';
 import { MeLessonsController } from './me-lessons.controller';
@@ -22,6 +26,10 @@ import { PayrollService } from './payroll.service';
     { provide: PayrollRepository, useClass: SupabasePayrollRepository },
     PayrollService,
     MeLessonsService,
+    {
+      provide: EarningsStatementIssuesRepository,
+      useClass: SupabaseEarningsStatementIssuesRepository,
+    },
     EarningsStatementsService,
   ],
 })

@@ -269,20 +269,24 @@ function drawSummary(out: StatementWriter, statement: EarningsStatement): void {
   });
 }
 
+function describeStatement(doc: PDFDocument, issueDate: string): void {
+  const issuedAt = new Date(`${issueDate}T00:00:00Z`);
+  doc.setCreationDate(issuedAt);
+  doc.setModificationDate(issuedAt);
+  doc.setTitle(STATEMENT_TITLE);
+  doc.setAuthor(ISSUER.legalName);
+  doc.setProducer(ISSUER.legalName);
+}
+
 export async function renderEarningsStatements(
   statements: EarningsStatement[],
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const lastIssueDate = statements.map((s) => s.issueDate).sort()[
-    statements.length - 1
-  ];
-  const issuedAt = new Date(`${lastIssueDate}T00:00:00Z`);
-  doc.setCreationDate(issuedAt);
-  doc.setModificationDate(issuedAt);
+  describeStatement(
+    doc,
+    statements.map((s) => s.issueDate).sort()[statements.length - 1],
+  );
   doc.registerFontkit(fontkit);
-  doc.setTitle(STATEMENT_TITLE);
-  doc.setAuthor(ISSUER.legalName);
-  doc.setProducer(ISSUER.legalName);
   const font = await doc.embedFont((await loadStampFonts()).text, {
     subset: true,
   });
@@ -300,6 +304,22 @@ export async function renderEarningsStatements(
         `Page ${index + 1} of ${out.pages.length}`,
       ),
     );
+  }
+  return doc.save({ useObjectStreams: true });
+}
+
+export async function combineEarningsStatements(
+  issued: { issueDate: string; bytes: Uint8Array }[],
+): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  describeStatement(
+    doc,
+    issued.map((s) => s.issueDate).sort()[issued.length - 1],
+  );
+  for (const { bytes } of issued) {
+    const source = await PDFDocument.load(bytes, { updateMetadata: false });
+    const pages = await doc.copyPages(source, source.getPageIndices());
+    pages.forEach((page) => doc.addPage(page));
   }
   return doc.save({ useObjectStreams: true });
 }

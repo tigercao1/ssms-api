@@ -10,7 +10,7 @@ class FakeSupabase {
 
   rpc(name: string, params: unknown) {
     this.rpcCalls.push({ name, params });
-    return { single: () => Promise.resolve(this.result) };
+    return { maybeSingle: () => Promise.resolve(this.result) };
   }
 
   from() {
@@ -38,6 +38,8 @@ const ROW = {
   statement_no: 'SSE-20251215-ABCDEF',
   issued_on: '2026-01-20',
   period_finalized_at: '2026-01-16T17:00:00+00:00',
+  object_key: 'earnings-statements/inst-1/period-1/SSE-20251215-ABCDEF-abc.pdf',
+  sha256: 'a'.repeat(64),
 };
 
 const ISSUE = {
@@ -46,6 +48,8 @@ const ISSUE = {
   periodFinalizedAt: '2026-01-16T17:00:00+00:00',
   issuedOn: '2026-01-20',
   statementNo: 'SSE-20251215-ABCDEF',
+  objectKey: 'earnings-statements/inst-1/period-1/SSE-20251215-ABCDEF-abc.pdf',
+  sha256: 'a'.repeat(64),
 };
 
 describe('SupabaseEarningsStatementIssuesRepository', () => {
@@ -72,6 +76,9 @@ describe('SupabaseEarningsStatementIssuesRepository', () => {
           p_period_finalized_at: '2026-01-16T17:00:00+00:00',
           p_issued_on: '2026-01-20',
           p_statement_no: 'SSE-20251215-ABCDEF',
+          p_object_key:
+            'earnings-statements/inst-1/period-1/SSE-20251215-ABCDEF-abc.pdf',
+          p_sha256: 'a'.repeat(64),
         },
       },
     ]);
@@ -86,10 +93,8 @@ describe('SupabaseEarningsStatementIssuesRepository', () => {
     );
   });
 
-  it('throws when the function returns no row', async () => {
+  it('returns null when the stored issue belongs to another finalization', async () => {
     const { repo } = makeRepo();
-    await expect(repo.issue(ISSUE)).rejects.toThrow(
-      'Failed to issue earnings statement: no row returned',
-    );
+    await expect(repo.issue(ISSUE)).resolves.toBeNull();
   });
 });

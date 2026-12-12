@@ -554,7 +554,7 @@ export class InMemoryEarningsStatementIssuesRepository extends EarningsStatement
     );
   }
 
-  issue(issue: NewStatementIssue): Promise<StatementIssueRow> {
+  issue(issue: NewStatementIssue): Promise<StatementIssueRow | null> {
     const key = `${issue.instructorId}|${issue.periodId}`;
     const stored = this.rows.get(key);
     if (
@@ -567,9 +567,17 @@ export class InMemoryEarningsStatementIssuesRepository extends EarningsStatement
         statement_no: issue.statementNo,
         issued_on: issue.issuedOn,
         period_finalized_at: issue.periodFinalizedAt,
+        object_key: issue.objectKey,
+        sha256: issue.sha256,
       });
     }
-    return Promise.resolve({ ...(this.rows.get(key) as StatementIssueRow) });
+    const row = this.rows.get(key) as StatementIssueRow;
+    return Promise.resolve(
+      Date.parse(row.period_finalized_at) ===
+        Date.parse(issue.periodFinalizedAt)
+        ? { ...row }
+        : null,
+    );
   }
 }
 

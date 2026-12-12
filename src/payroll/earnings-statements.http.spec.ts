@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -9,12 +10,15 @@ import {
   InMemoryDocumentAssignmentsRepository,
   InMemoryDocumentSubjectsRepository,
   InMemoryDocumentTemplatesRepository,
+  InMemoryEmploymentLetterIssuesRepository,
+  InMemoryPrivateStorage,
   startDocumentsApp,
   UNVERIFIED_AUTH,
 } from '../../test/helpers/documents-fakes';
 import {
   ADA_ID,
   BO_ID,
+  InMemoryEarningsStatementIssuesRepository,
   InMemoryPayrollRepository,
 } from '../../test/helpers/payroll-fakes';
 import { pdftotext } from '../../test/helpers/pdf-render';
@@ -28,6 +32,7 @@ import { DocumentAssignmentsRepository } from '../documents/document-assignments
 import { DocumentSubjectsRepository } from '../documents/document-subjects.repository';
 import { DocumentTemplatesRepository } from '../documents/document-templates.repository';
 import type { CertificationUploadRow } from '../documents/documents.types';
+import { EmploymentLetterIssuesRepository } from '../documents/employment-letter-issues.repository';
 import {
   EMPLOYMENT_LETTER_FLAG,
   EmploymentLetterService,
@@ -36,6 +41,7 @@ import {
 } from '../documents/employment-letter.service';
 import { MeDocumentsService } from '../documents/me-documents.service';
 import { PdfWorkQueue } from '../documents/pdf-work-queue';
+import { PrivateStorageClient } from '../documents/private-storage.client';
 import {
   EARNINGS_STATEMENTS_DISABLED,
   EARNINGS_STATEMENTS_LEGAL_NAME_REQUIRED,
@@ -44,11 +50,21 @@ import {
   type EarningsStatementsResponse,
   STATEMENT_NO_TAUGHT_LESSON,
   STATEMENT_OTHER_CURRENCY,
+  STATEMENT_MISSING,
+  STATEMENT_PERIOD_CHANGED,
   STATEMENT_PERIOD_NOT_FOUND,
 } from './earnings-statements.service';
+import {
+  EarningsStatementIssuesRepository,
+  type NewStatementIssue,
+  type StatementIssueRow,
+} from './earnings-statement-issues.repository';
 import { MeEarningsStatementsController } from './me-earnings-statements.controller';
 import { addDays } from './payroll-time';
-import { PayrollRepository } from './payroll.repository';
+import {
+  type InstructorLineRow,
+  PayrollRepository,
+} from './payroll.repository';
 import { PAYROLL_CLOCK, PayrollService } from './payroll.service';
 
 jest.setTimeout(30_000);
@@ -68,6 +84,9 @@ const binary = (
 
 async function build(env: Record<string, string>) {
   const repo = new InMemoryPayrollRepository();
+  const issues = new InMemoryEarningsStatementIssuesRepository();
+  const storage = new InMemoryPrivateStorage();
+  let now = new Date(NOW);
   const subjects = new InMemoryDocumentSubjectsRepository();
   const templates = new InMemoryDocumentTemplatesRepository();
   const assignments = new InMemoryDocumentAssignmentsRepository(
@@ -83,16 +102,19 @@ async function build(env: Record<string, string>) {
         MeDocumentsService,
         PayrollService,
         PdfWorkQueue,
-        ...seasonsProviders(
-          seasonsRepo('2025/26', '2026/27'),
-          () => new Date(NOW),
-        ),
+        ...seasonsProviders(seasonsRepo('2025/26', '2026/27'), () => now),
         { provide: PayrollRepository, useValue: repo },
+        { provide: EarningsStatementIssuesRepository, useValue: issues },
+        { provide: PrivateStorageClient, useValue: storage },
         { provide: DocumentSubjectsRepository, useValue: subjects },
+        {
+          provide: EmploymentLetterIssuesRepository,
+          useValue: new InMemoryEmploymentLetterIssuesRepository(),
+        },
         { provide: DocumentTemplatesRepository, useValue: templates },
         { provide: DocumentAssignmentsRepository, useValue: assignments },
         { provide: AuditService, useValue: recordingAudit() },
-        { provide: PAYROLL_CLOCK, useValue: () => new Date(NOW) },
+        { provide: PAYROLL_CLOCK, useValue: () => now },
         {
           provide: ConfigService,
           useValue: {
@@ -106,6 +128,11 @@ async function build(env: Record<string, string>) {
   return {
     app,
     repo,
+    issues,
+    storage,
+    setNow: (iso: string) => {
+      now = new Date(iso);
+    },
     subjects,
     templates,
     assignments,
@@ -235,6 +262,7 @@ describe('earnings statements (HTTP)', () => {
             startsOn: '2025-12-29',
             endsOn: '2026-01-11',
             paidOn: '2026-01-16',
+            issuedOn: null,
             gross: 85.5,
             currency: 'CAD',
           },
@@ -243,6 +271,7 @@ describe('earnings statements (HTTP)', () => {
             startsOn: '2025-12-15',
             endsOn: '2025-12-28',
             paidOn: '2025-12-31',
+            issuedOn: null,
             gross: 61.1,
             currency: 'CAD',
           },
@@ -349,6 +378,322 @@ describe('earnings statements (HTTP)', () => {
       const first = await number();
       expect(first).toBeDefined();
       expect(await number()).toBe(first);
+    });
+
+    const download = async (periods: string) =>
+      new Uint8Array(
+        (await pdf(periods).buffer(true).parse(binary).expect(200))
+          .body as Buffer,
+      );
+    const details = async (bytes: Uint8Array) => {
+      const text = (await pdftotext(bytes)).replace(/\s+/g, ' ');
+      return {
+        number: /(SSE-\d{8}-[0-9A-F]{6})/.exec(text)?.[1],
+        issueDate: /Issue date (\w+ \d+, \d{4})/.exec(text)?.[1],
+      };
+    };
+
+    it('keeps the issue date and number, byte for byte, on a later download', async () => {
+      seedInstructor();
+      const first = await download(december.id);
+      const issue = await details(first);
+      expect(issue.number).toMatch(/^SSE-20251215-[0-9A-F]{6}$/);
+      expect(issue.issueDate).toBe('January 20, 2026');
+      const pdfDoc = await PDFDocument.load(first, {
+        updateMetadata: false,
+      });
+      expect(pdfDoc.getCreationDate()).toEqual(
+        new Date('2026-01-20T00:00:00Z'),
+      );
+      expect(pdfDoc.getModificationDate()).toEqual(
+        new Date('2026-01-20T00:00:00Z'),
+      );
+
+      ctx.setNow('2026-03-02T17:00:00Z');
+      expect(Buffer.from(await download(december.id))).toEqual(
+        Buffer.from(first),
+      );
+      const body = (await list().expect(200))
+        .body as EarningsStatementsResponse;
+      expect(body.periods.map((p) => [p.id, p.issuedOn])).toEqual([
+        [january.id, null],
+        [december.id, '2026-01-20'],
+      ]);
+    });
+
+    it('issues each period on its own date when downloaded together later', async () => {
+      seedInstructor();
+      const december1 = await details(await download(december.id));
+      ctx.setNow('2026-03-02T17:00:00Z');
+      const [first, second] = (
+        await pdftotext(await download(`${january.id},${december.id}`))
+      )
+        .split('\f')
+        .filter((page) => page.trim() !== '')
+        .map((page) => page.replace(/\s+/g, ' '));
+      expect(first).toContain(december1.number);
+      expect(first).toContain('Issue date January 20, 2026');
+      expect(second).toContain('Issue date March 2, 2026');
+    });
+
+    it('issues a new statement after the period is reopened and finalized again', async () => {
+      seedInstructor();
+      const before = await details(await download(december.id));
+      await ctx.payroll.reopen(december.id, ACTOR);
+      ctx.setNow('2026-02-10T17:00:00Z');
+      await ctx.payroll.finalize(december.id, { paidOn: '2026-02-06' }, ACTOR);
+
+      const body = (await list().expect(200))
+        .body as EarningsStatementsResponse;
+      expect(body.periods.find((p) => p.id === december.id)?.issuedOn).toBe(
+        null,
+      );
+      const after = await details(await download(december.id));
+      expect(after.issueDate).toBe('February 10, 2026');
+      expect(after.number).toMatch(/^SSE-20251215-[0-9A-F]{6}$/);
+      expect(after.number).not.toBe(before.number);
+      ctx.setNow('2026-02-11T17:00:00Z');
+      expect(await details(await download(december.id))).toEqual(after);
+    });
+
+    it('stores the issued statement and serves those bytes again', async () => {
+      seedInstructor();
+      const first = await download(december.id);
+      const [issue] = await ctx.issues.forInstructor(ADA_ID);
+      expect(issue.object_key).toMatch(
+        new RegExp(
+          `^earnings-statements/${ADA_ID}/${december.id}/${issue.statement_no}-[0-9a-f-]{36}-${issue.sha256}\\.pdf$`,
+        ),
+      );
+      expect(issue.sha256).toBe(
+        createHash('sha256').update(first).digest('hex'),
+      );
+      expect(ctx.storage.objects.get(issue.object_key)?.body).toEqual(
+        Buffer.from(first),
+      );
+      ctx.setNow('2026-03-02T17:00:00Z');
+      expect(Buffer.from(await download(december.id))).toEqual(
+        Buffer.from(first),
+      );
+    });
+
+    it('keeps an issued statement when the legal name changes', async () => {
+      const instructor = seedInstructor();
+      const first = await download(december.id);
+      instructor.first_name = 'Grace';
+      const second = await download(december.id);
+      expect(Buffer.from(second)).toEqual(Buffer.from(first));
+      expect(await pdftotext(second)).toContain('Ada Lin');
+    });
+
+    it('keeps an issued statement when the payment date is edited', async () => {
+      seedInstructor();
+      const first = await download(december.id);
+      await ctx.payroll.updatePaidOn(december.id, '2026-01-02', ACTOR);
+      const second = await download(december.id);
+      expect(Buffer.from(second)).toEqual(Buffer.from(first));
+      expect(await pdftotext(second)).toContain('December 31, 2025');
+    });
+
+    it('keeps an issued statement when the certifications change', async () => {
+      seedInstructor();
+      const first = await download(december.id);
+      ctx.subjects.uploads.push(
+        certificationUploadRow({
+          instructor_id: ADA_ID,
+          org: 'csia',
+          verified_level: 3,
+          verified_partial: false,
+          valid_until: '2027-11-30',
+        }),
+      );
+      const second = await download(december.id);
+      expect(Buffer.from(second)).toEqual(Buffer.from(first));
+      expect(await pdftotext(second)).not.toContain('CSIA');
+    });
+
+    it('assembles several issued periods from their stored statements, the same bytes each time', async () => {
+      seedInstructor();
+      const decemberAlone = await download(december.id);
+      ctx.setNow('2026-03-02T17:00:00Z');
+      const januaryAlone = await download(january.id);
+      ctx.setNow('2026-03-05T17:00:00Z');
+      const both = await download(`${january.id},${december.id}`);
+      expect(
+        Buffer.from(await download(`${december.id},${january.id}`)),
+      ).toEqual(Buffer.from(both));
+      const pages = async (bytes: Uint8Array) =>
+        (await pdftotext(bytes))
+          .split('\f')
+          .filter((page) => page.trim() !== '');
+      expect(await pages(both)).toEqual([
+        ...(await pages(decemberAlone)),
+        ...(await pages(januaryAlone)),
+      ]);
+      const merged = await PDFDocument.load(both, { updateMetadata: false });
+      expect(merged.getCreationDate()).toEqual(
+        new Date('2026-03-02T00:00:00Z'),
+      );
+      expect(merged.getModificationDate()).toEqual(
+        new Date('2026-03-02T00:00:00Z'),
+      );
+    });
+
+    const linesReader = () => {
+      const repo = ctx.repo;
+      const original = repo.linesForInstructor.bind(repo) as (
+        instructorId: string,
+      ) => Promise<InstructorLineRow[]>;
+      return original;
+    };
+
+    const refinalizeDecember = async (description: string) => {
+      await ctx.payroll.reopen(december.id, ACTOR);
+      await ctx.payroll.addAdjustment(
+        december.id,
+        { instructorId: ADA_ID, description, amount: 100 },
+        ACTOR,
+      );
+      await ctx.payroll.finalize(december.id, { paidOn: '2026-02-06' }, ACTOR);
+    };
+
+    it('records the version it read when the period is finalized again before any issue', async () => {
+      seedInstructor();
+      const readLines = linesReader();
+      const original = (await ctx.repo.findPeriod(december.id))!.finalized_at;
+      jest
+        .spyOn(ctx.repo, 'linesForInstructor')
+        .mockImplementationOnce(async (instructorId) => {
+          const old = await readLines(instructorId);
+          await refinalizeDecember('Corrected pay');
+          return old;
+        });
+      const raced = await download(december.id);
+      expect(await pdftotext(raced)).not.toContain('Corrected pay');
+      const [issue] = await ctx.issues.forInstructor(ADA_ID);
+      expect(issue.period_finalized_at).toBe(original);
+      expect(await details(raced)).toMatchObject({
+        number: issue.statement_no,
+      });
+
+      const next = await download(december.id);
+      expect(await pdftotext(next)).toContain('Corrected pay');
+      expect((await details(next)).number).not.toBe(issue.statement_no);
+    });
+
+    const raceDownloads = (times: number) => {
+      const readLines = linesReader();
+      let races = 0;
+      let racing = false;
+      jest
+        .spyOn(ctx.repo, 'linesForInstructor')
+        .mockImplementation(async (instructorId) => {
+          const old = await readLines(instructorId);
+          if (!racing && races < times) {
+            races += 1;
+            racing = true;
+            await refinalizeDecember(`Corrected pay ${races}`);
+            await download(december.id);
+            racing = false;
+          }
+          return old;
+        });
+    };
+
+    it('retries with fresh payroll data when another download records a newer finalization first', async () => {
+      seedInstructor();
+      raceDownloads(1);
+      const raced = await download(december.id);
+      const text = await pdftotext(raced);
+      expect(text).toContain('Corrected pay 1');
+      const [issue] = await ctx.issues.forInstructor(ADA_ID);
+      expect(issue.period_finalized_at).toBe(
+        (await ctx.repo.findPeriod(december.id))!.finalized_at,
+      );
+      expect(text).toContain(issue.statement_no);
+      expect(Buffer.from(await download(december.id))).toEqual(
+        Buffer.from(raced),
+      );
+      expect([...ctx.storage.objects.keys()]).toEqual([issue.object_key]);
+    });
+
+    it('refuses with 409 when the period is finalized again on the retry too', async () => {
+      seedInstructor();
+      raceDownloads(2);
+      const res = await pdf(december.id).expect(409);
+      expect(res.body).toMatchObject({ message: STATEMENT_PERIOD_CHANGED });
+      const [issue] = await ctx.issues.forInstructor(ADA_ID);
+      expect(issue.period_finalized_at).toBe(
+        (await ctx.repo.findPeriod(december.id))!.finalized_at,
+      );
+      expect([...ctx.storage.objects.keys()]).toEqual([issue.object_key]);
+    });
+
+    it('replaces the stored statement and deletes the old object after a new finalization', async () => {
+      seedInstructor();
+      await download(december.id);
+      const [before] = await ctx.issues.forInstructor(ADA_ID);
+      await ctx.payroll.reopen(december.id, ACTOR);
+      ctx.setNow('2026-02-10T17:00:00Z');
+      await ctx.payroll.finalize(december.id, { paidOn: '2026-02-06' }, ACTOR);
+      const after = await download(december.id);
+      const [issue] = await ctx.issues.forInstructor(ADA_ID);
+      expect(issue.object_key).not.toBe(before.object_key);
+      expect(ctx.storage.deleted).toEqual([before.object_key]);
+      expect([...ctx.storage.objects.keys()]).toEqual([issue.object_key]);
+      expect(ctx.storage.objects.get(issue.object_key)?.body).toEqual(
+        Buffer.from(after),
+      );
+    });
+
+    it('keeps the winning statement when a stale first download straddles an unchanged same-day finalization', async () => {
+      seedInstructor();
+      const originalIssue = ctx.issues.issue.bind(ctx.issues) as (
+        issue: NewStatementIssue,
+      ) => Promise<StatementIssueRow | null>;
+      let staleKey = '';
+      jest
+        .spyOn(ctx.issues, 'issue')
+        .mockImplementationOnce(async (staleDraft) => {
+          staleKey = staleDraft.objectKey;
+          await ctx.payroll.reopen(december.id, ACTOR);
+          await ctx.payroll.finalize(
+            december.id,
+            { paidOn: '2025-12-31' },
+            ACTOR,
+          );
+          await download(december.id);
+          return originalIssue(staleDraft);
+        });
+      const raced = await download(december.id);
+      const [winner] = await ctx.issues.forInstructor(ADA_ID);
+      expect(winner.object_key).not.toBe(staleKey);
+      expect(ctx.storage.objects.has(staleKey)).toBe(false);
+      expect(ctx.storage.objects.has(winner.object_key)).toBe(true);
+      expect([...ctx.storage.objects.keys()]).toEqual([winner.object_key]);
+      expect(Buffer.from(raced)).toEqual(
+        ctx.storage.objects.get(winner.object_key)?.body,
+      );
+      expect(Buffer.from(await download(december.id))).toEqual(
+        Buffer.from(raced),
+      );
+    });
+
+    it('answers 500 when a recorded statement is missing from storage', async () => {
+      seedInstructor();
+      await download(december.id);
+      const [issue] = await ctx.issues.forInstructor(ADA_ID);
+      await ctx.storage.delete(issue.object_key);
+      const res = await pdf(december.id).expect(500);
+      expect(res.body).toMatchObject({ message: STATEMENT_MISSING });
+    });
+
+    it('refuses to serve a stored statement whose bytes no longer match', async () => {
+      seedInstructor();
+      await download(december.id);
+      const [issue] = await ctx.issues.forInstructor(ADA_ID);
+      ctx.storage.seed(issue.object_key, new Uint8Array([1, 2, 3]));
+      await pdf(december.id).expect(500);
     });
 
     it('follows an admin change to the payment date', async () => {

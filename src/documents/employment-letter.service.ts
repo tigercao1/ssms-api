@@ -1,6 +1,8 @@
 import {
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -9,6 +11,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { SeasonsService } from '../seasons/seasons.service';
 import { DocumentSubjectsRepository } from './document-subjects.repository';
+import { EmploymentLetterIssuesRepository } from './employment-letter-issues.repository';
 import type { DocumentInstructorRow } from './documents.types';
 import {
   decodeLetterSignature,
@@ -40,18 +43,29 @@ export const REFERENCE_SECRET = 'SUPABASE_SECRET_KEY';
 export const LETTER_SIGNATURE = 'LETTER_SIGNATURE_PNG';
 export const LETTER_SIGNATURE_INVALID =
   'The letter signature is not configured correctly';
+export const LETTER_LIMIT_REACHED =
+  'You have used both letters for this season';
+export const LETTERS_PER_SEASON = 2;
+export const NO_SEASON_KEY = 'no-season';
 
 export type EmploymentLetterState =
   | 'disabled'
   | 'not_eligible'
   | 'onboarding_incomplete'
   | 'legal_name_missing'
+  | 'limit_reached'
   | 'ready';
 
-export interface EmploymentLetterStatus {
+export interface EmploymentLetterUsage {
+  lettersRemaining: number;
+  issuedToday: boolean;
+}
+
+export interface EmploymentLetterStatus extends EmploymentLetterUsage {
   state: EmploymentLetterState;
   legalName: string | null;
   certifications: string[];
+  lettersPerSeason: number;
 }
 
 export type InstructorEligibility =
@@ -122,6 +136,7 @@ export class EmploymentLetterService {
     private readonly seasons: SeasonsService,
     private readonly pdfQueue: PdfWorkQueue,
     private readonly onboarding: MeDocumentsService,
+    private readonly issues: EmploymentLetterIssuesRepository,
   ) {}
 
   isEnabled(): boolean {
@@ -163,10 +178,20 @@ export class EmploymentLetterService {
     const eligibility = await this.eligibility(authUserId);
     const certifications =
       'certifications' in eligibility ? eligibility.certifications : [];
+    const usage =
+      'instructor' in eligibility
+        ? await this.usage(eligibility.instructor.id)
+        : { lettersRemaining: LETTERS_PER_SEASON, issuedToday: false };
+    const limitReached =
+      eligibility.state === 'ready' &&
+      usage.lettersRemaining === 0 &&
+      !usage.issuedToday;
     return {
-      state: eligibility.state,
+      state: limitReached ? 'limit_reached' : eligibility.state,
       legalName: eligibility.legalName,
       certifications: certifications.map((cert) => cert.label),
+      lettersPerSeason: LETTERS_PER_SEASON,
+      ...usage,
     };
   }
 
@@ -219,7 +244,34 @@ export class EmploymentLetterService {
     const bytes = await this.pdfQueue.run(() =>
       renderEmploymentLetter(text, reference, signature),
     );
+    const issue = await this.issues.issue(
+      {
+        instructorId: instructor.id,
+        seasonKey: season?.key ?? NO_SEASON_KEY,
+        issuedOn: today,
+        reference,
+      },
+      LETTERS_PER_SEASON,
+    );
+    if (!issue.allowed) {
+      throw new HttpException(
+        LETTER_LIMIT_REACHED,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     return { filename: `letter-of-engagement-${today}.pdf`, bytes };
+  }
+
+  private async usage(instructorId: string): Promise<EmploymentLetterUsage> {
+    const season = await this.seasons.current();
+    const dates = await this.issues.issuedDates(
+      instructorId,
+      season?.key ?? NO_SEASON_KEY,
+    );
+    return {
+      lettersRemaining: Math.max(LETTERS_PER_SEASON - dates.length, 0),
+      issuedToday: dates.includes(this.seasons.today()),
+    };
   }
 
   private async signature(): Promise<Uint8Array | null> {

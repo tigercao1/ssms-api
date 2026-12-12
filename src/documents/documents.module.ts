@@ -66,6 +66,10 @@ import { MeDocumentsController } from './me-documents.controller';
 import { MeDocumentsService } from './me-documents.service';
 import { MeEmploymentLetterController } from './me-employment-letter.controller';
 import { MeStudentSignaturesController } from './me-student-signatures.controller';
+import {
+  EmploymentLetterIssuesRepository,
+  SupabaseEmploymentLetterIssuesRepository,
+} from './employment-letter-issues.repository';
 import { EmploymentLetterService } from './employment-letter.service';
 import { SignFormsThrottlerGuard } from './sign-forms-throttler.guard';
 import { SignatureLookupsService } from './signature-lookups.service';
@@ -115,6 +119,10 @@ import { SignatureLookupsService } from './signature-lookups.service';
     DocumentPublishingService,
     DocumentAssignmentsService,
     MeDocumentsService,
+    {
+      provide: EmploymentLetterIssuesRepository,
+      useClass: SupabaseEmploymentLetterIssuesRepository,
+    },
     EmploymentLetterService,
     DocumentSigningService,
     {

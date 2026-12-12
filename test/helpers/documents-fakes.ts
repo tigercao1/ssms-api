@@ -21,6 +21,11 @@ import {
   DocumentTemplatesRepository,
   type NewDocumentTemplate,
 } from '../../src/documents/document-templates.repository';
+import {
+  type EmploymentLetterIssue,
+  EmploymentLetterIssuesRepository,
+  type LetterIssueOutcome,
+} from '../../src/documents/employment-letter-issues.repository';
 import type {
   AssignmentStatus,
   CertificationUploadRow,
@@ -780,5 +785,35 @@ export class InMemoryDocumentSubjectsRepository extends DocumentSubjectsReposito
       byInstructor.set(id, await this.listCertificationUploads(id));
     }
     return byInstructor;
+  }
+}
+
+export class InMemoryEmploymentLetterIssuesRepository extends EmploymentLetterIssuesRepository {
+  readonly rows: EmploymentLetterIssue[] = [];
+
+  issuedDates(instructorId: string, seasonKey: string): Promise<string[]> {
+    return Promise.resolve(
+      this.rows
+        .filter(
+          (row) =>
+            row.instructorId === instructorId && row.seasonKey === seasonKey,
+        )
+        .map((row) => row.issuedOn)
+        .sort(),
+    );
+  }
+
+  async issue(
+    issue: EmploymentLetterIssue,
+    limit: number,
+  ): Promise<LetterIssueOutcome> {
+    const dates = await this.issuedDates(issue.instructorId, issue.seasonKey);
+    const allowed = dates.includes(issue.issuedOn) || dates.length < limit;
+    if (allowed && !dates.includes(issue.issuedOn)) {
+      this.rows.push({ ...issue });
+    }
+    const used = (await this.issuedDates(issue.instructorId, issue.seasonKey))
+      .length;
+    return { allowed, remaining: Math.max(limit - used, 0) };
   }
 }

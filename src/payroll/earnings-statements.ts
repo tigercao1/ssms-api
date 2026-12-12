@@ -23,6 +23,7 @@ export interface PaidPeriod {
   startsOn: string;
   endsOn: string;
   paidOn: string;
+  finalizedAt: string;
   currency: string;
   hasOtherCurrency: boolean;
   hasTaughtLesson: boolean;
@@ -127,6 +128,7 @@ export function paidPeriods(rows: InstructorLineRow[]): PaidPeriod[] {
         startsOn: period.starts_on,
         endsOn: period.ends_on,
         paidOn: period.paid_on as string,
+        finalizedAt: period.finalized_at as string,
         currency: STATEMENT_CURRENCY,
         hasOtherCurrency: statementRows.length < periodRows.length,
         hasTaughtLesson: statementRows.some(isTaughtLesson),

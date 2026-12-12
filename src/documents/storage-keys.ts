@@ -65,9 +65,10 @@ export const storageKeys = {
     instructorId: string,
     periodId: string,
     statementNo: string,
+    uploadId: string,
     sha256: string,
   ) =>
-    `earnings-statements/${instructorId}/${periodId}/${statementNo}-${sha256}.pdf`,
+    `earnings-statements/${instructorId}/${periodId}/${statementNo}-${uploadId}-${sha256}.pdf`,
   bugReportScreenshots: (authUserId: string) => `bug-reports/${authUserId}/`,
   bugReportScreenshot: (authUserId: string, id: string, extension: string) =>
     `${storageKeys.bugReportScreenshots(authUserId)}${id}.${extension}`,

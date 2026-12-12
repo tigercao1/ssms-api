@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   ConflictException,
   ForbiddenException,
@@ -58,6 +58,8 @@ export const STATEMENT_PERIOD_CHANGED =
   'This pay period was just updated, please try again';
 export const STATEMENT_CORRUPTED =
   'This earnings statement could not be read, please contact us';
+export const STATEMENT_MISSING =
+  'The stored statement is missing, contact admin@ssnow.club';
 
 const ISSUE_ATTEMPTS = 2;
 const STATEMENT_MAX_BYTES = 20 * 1024 * 1024;
@@ -185,7 +187,7 @@ export class EarningsStatementsService {
       chosen.map((period) => {
         const current = currentIssue(period, stored);
         if (current) {
-          return this.storedStatement(current);
+          return this.storedStatement(instructor.id, current);
         }
         role ??= this.letters
           .verifiedCertifications(instructor.id, today)
@@ -243,6 +245,7 @@ export class EarningsStatementsService {
       instructorId,
       statement.id,
       statement.number,
+      randomUUID(),
       sha256,
     );
     await this.storage.put(objectKey, bytes, PDF_CONTENT_TYPE);
@@ -257,7 +260,7 @@ export class EarningsStatementsService {
     });
     if (issue?.object_key !== objectKey) {
       await this.storage.delete(objectKey);
-      return issue ? this.storedStatement(issue) : null;
+      return issue ? this.storedStatement(instructorId, issue) : null;
     }
     if (previous && previous.object_key !== objectKey) {
       await this.discard(previous.object_key);
@@ -266,6 +269,7 @@ export class EarningsStatementsService {
   }
 
   private async storedStatement(
+    instructorId: string,
     issue: StatementIssueRow,
   ): Promise<IssuedStatement | null> {
     const bytes = await this.storage.getBuffer(
@@ -273,6 +277,15 @@ export class EarningsStatementsService {
       STATEMENT_MAX_BYTES,
     );
     if (!bytes) {
+      const latest = (await this.storedIssues(instructorId)).get(
+        issue.period_id,
+      );
+      if (latest?.object_key === issue.object_key) {
+        this.logger.error(
+          `Issued earnings statement ${issue.object_key} is missing from storage`,
+        );
+        throw new InternalServerErrorException(STATEMENT_MISSING);
+      }
       return null;
     }
     if (sha256Hex(bytes) !== issue.sha256) {

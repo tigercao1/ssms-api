@@ -50,10 +50,15 @@ import {
   type EarningsStatementsResponse,
   STATEMENT_NO_TAUGHT_LESSON,
   STATEMENT_OTHER_CURRENCY,
+  STATEMENT_MISSING,
   STATEMENT_PERIOD_CHANGED,
   STATEMENT_PERIOD_NOT_FOUND,
 } from './earnings-statements.service';
-import { EarningsStatementIssuesRepository } from './earnings-statement-issues.repository';
+import {
+  EarningsStatementIssuesRepository,
+  type NewStatementIssue,
+  type StatementIssueRow,
+} from './earnings-statement-issues.repository';
 import { MeEarningsStatementsController } from './me-earnings-statements.controller';
 import { addDays } from './payroll-time';
 import {
@@ -455,8 +460,10 @@ describe('earnings statements (HTTP)', () => {
       seedInstructor();
       const first = await download(december.id);
       const [issue] = await ctx.issues.forInstructor(ADA_ID);
-      expect(issue.object_key).toBe(
-        `earnings-statements/${ADA_ID}/${december.id}/${issue.statement_no}-${issue.sha256}.pdf`,
+      expect(issue.object_key).toMatch(
+        new RegExp(
+          `^earnings-statements/${ADA_ID}/${december.id}/${issue.statement_no}-[0-9a-f-]{36}-${issue.sha256}\\.pdf$`,
+        ),
       );
       expect(issue.sha256).toBe(
         createHash('sha256').update(first).digest('hex'),
@@ -637,6 +644,48 @@ describe('earnings statements (HTTP)', () => {
       expect(ctx.storage.objects.get(issue.object_key)?.body).toEqual(
         Buffer.from(after),
       );
+    });
+
+    it('keeps the winning statement when a stale first download straddles an unchanged same-day finalization', async () => {
+      seedInstructor();
+      const originalIssue = ctx.issues.issue.bind(ctx.issues) as (
+        issue: NewStatementIssue,
+      ) => Promise<StatementIssueRow | null>;
+      let staleKey = '';
+      jest
+        .spyOn(ctx.issues, 'issue')
+        .mockImplementationOnce(async (staleDraft) => {
+          staleKey = staleDraft.objectKey;
+          await ctx.payroll.reopen(december.id, ACTOR);
+          await ctx.payroll.finalize(
+            december.id,
+            { paidOn: '2025-12-31' },
+            ACTOR,
+          );
+          await download(december.id);
+          return originalIssue(staleDraft);
+        });
+      const raced = await download(december.id);
+      const [winner] = await ctx.issues.forInstructor(ADA_ID);
+      expect(winner.object_key).not.toBe(staleKey);
+      expect(ctx.storage.objects.has(staleKey)).toBe(false);
+      expect(ctx.storage.objects.has(winner.object_key)).toBe(true);
+      expect([...ctx.storage.objects.keys()]).toEqual([winner.object_key]);
+      expect(Buffer.from(raced)).toEqual(
+        ctx.storage.objects.get(winner.object_key)?.body,
+      );
+      expect(Buffer.from(await download(december.id))).toEqual(
+        Buffer.from(raced),
+      );
+    });
+
+    it('answers 500 when a recorded statement is missing from storage', async () => {
+      seedInstructor();
+      await download(december.id);
+      const [issue] = await ctx.issues.forInstructor(ADA_ID);
+      await ctx.storage.delete(issue.object_key);
+      const res = await pdf(december.id).expect(500);
+      expect(res.body).toMatchObject({ message: STATEMENT_MISSING });
     });
 
     it('refuses to serve a stored statement whose bytes no longer match', async () => {

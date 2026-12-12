@@ -87,7 +87,7 @@ describe('renderEmploymentLetter', () => {
       'operating as Serendipity Snow School and Serendipity Ski and Snowboard Club',
     );
     expect(text).toContain(
-      '3251 Ridgeleigh Heights, Mississauga, Ontario L5M 6S7',
+      '24 Mount St. Louis Road West, Coldwater, Ontario L0K 1E0',
     );
     expect(text).toContain('Business Number 749052213');
     expect(text).toContain('+1 647 521 6850');

@@ -97,7 +97,7 @@ describe('renderEarningsStatements', () => {
 
     for (const fragment of [
       'Serendipity Snow Inc.',
-      '3251 Ridgeleigh Heights, Mississauga, Ontario L5M 6S7',
+      '24 Mount St. Louis Road West, Coldwater, Ontario L0K 1E0',
       'Business Number 749052213',
       `${STATEMENT_TITLE} ${STATEMENT_SUBTITLE}`,
       'PAYEE STATEMENT DETAILS',

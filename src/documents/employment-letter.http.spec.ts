@@ -503,6 +503,54 @@ describe('employment letter (HTTP)', () => {
         ]);
       });
 
+      const download = () =>
+        ctx
+          .http()
+          .get('/me/employment-letter/letter.pdf')
+          .set('Authorization', INSTRUCTOR_AUTH);
+
+      it('does not use up a letter when the render fails, so the next day still works', async () => {
+        seedAlice();
+        await reference();
+        ctx.setToday('2026-11-20');
+        jest
+          .spyOn(ctx.app.get(PdfWorkQueue), 'run')
+          .mockRejectedValueOnce(new Error('transient render failure'));
+        await download().expect(500);
+        expect(ctx.issues.rows.map((row) => row.issuedOn)).toEqual([
+          '2026-10-15',
+        ]);
+        expect(await status()).toMatchObject({
+          state: 'ready',
+          lettersRemaining: 1,
+          issuedToday: false,
+        });
+
+        ctx.setToday('2026-11-21');
+        expect(await reference()).toMatch(/^SSL-20261121-/);
+        expect(ctx.issues.rows.map((row) => row.issuedOn)).toEqual([
+          '2026-10-15',
+          '2026-11-21',
+        ]);
+      });
+
+      it('renders before recording and discards the render when the limit refuses it', async () => {
+        seedAlice();
+        await reference();
+        ctx.setToday('2026-11-20');
+        await reference();
+        ctx.setToday('2026-12-01');
+        const run = jest.spyOn(ctx.app.get(PdfWorkQueue), 'run');
+        const issue = jest.spyOn(ctx.issues, 'issue');
+        const res = await download().expect(429);
+        expect(res.body).toMatchObject({ message: LETTER_LIMIT_REACHED });
+        expect(run).toHaveBeenCalledTimes(1);
+        expect(run.mock.invocationCallOrder[0]).toBeLessThan(
+          issue.mock.invocationCallOrder[0],
+        );
+        expect(ctx.issues.rows).toHaveLength(2);
+      });
+
       it('asks for the legal name ahead of the limit', async () => {
         const alice = seedAlice({ first_name: 'Alice', last_name: null });
         for (const issuedOn of ['2026-10-01', '2026-10-02']) {

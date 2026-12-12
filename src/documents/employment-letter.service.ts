@@ -231,6 +231,19 @@ export class EmploymentLetterService {
       today,
       instructor.id,
     );
+    const text = fillEmploymentLetter(await readEmploymentLetterTemplate(), {
+      legal_name: legalName,
+      issue_date: longDate(today),
+      reference,
+      season: season?.key ?? '—',
+      season_start: season ? longDate(season.starts_on) : '—',
+      season_end: season ? longDate(season.ends_on) : '—',
+      email: instructor.email,
+      certifications: certificationsParagraph(legalName, certifications),
+    });
+    const bytes = await this.pdfQueue.run(() =>
+      renderEmploymentLetter(text, reference, signature),
+    );
     const issue = await this.issues.issue(
       {
         instructorId: instructor.id,
@@ -246,19 +259,6 @@ export class EmploymentLetterService {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-    const text = fillEmploymentLetter(await readEmploymentLetterTemplate(), {
-      legal_name: legalName,
-      issue_date: longDate(today),
-      reference,
-      season: season?.key ?? '—',
-      season_start: season ? longDate(season.starts_on) : '—',
-      season_end: season ? longDate(season.ends_on) : '—',
-      email: instructor.email,
-      certifications: certificationsParagraph(legalName, certifications),
-    });
-    const bytes = await this.pdfQueue.run(() =>
-      renderEmploymentLetter(text, reference, signature),
-    );
     return { filename: `letter-of-engagement-${today}.pdf`, bytes };
   }
 

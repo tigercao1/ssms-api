@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -8,6 +9,7 @@ import { AuditService } from '../audit/audit.service';
 import { AUDIT_ACTIONS, type AuditActor } from '../audit/audit.types';
 import type { CustomerRow } from '../customers/customers.repository';
 import { CustomersRepository } from '../customers/customers.repository';
+import type { OnboardingLockReason } from './documents.types';
 import { FormAdminRepository } from './form-admin.repository';
 import type {
   SignatureCheck,
@@ -27,6 +29,21 @@ export const SIGNATURE_NOT_LINKABLE =
 export const LINK_CUSTOMER_NOT_FOUND = 'Customer not found';
 export const SIGNATURE_CHANGED =
   'This signature was changed by someone else; reload it and try again';
+export const STUDENTS_PENDING =
+  'Your profile is being reviewed; your students and waivers open once an admin approves you';
+export const STUDENTS_REJECTED =
+  'Your profile was not approved, so your students and waivers are not available';
+export const STUDENTS_DEACTIVATED =
+  'Your account is inactive, so your students and waivers are not available';
+export const STUDENTS_ONBOARDING_INCOMPLETE =
+  'Finish your onboarding documents and membership cards to open your students and waivers';
+
+const STUDENTS_LOCK_MESSAGES: Record<OnboardingLockReason, string> = {
+  pending_approval: STUDENTS_PENDING,
+  rejected: STUDENTS_REJECTED,
+  deactivated: STUDENTS_DEACTIVATED,
+  onboarding_incomplete: STUDENTS_ONBOARDING_INCOMPLETE,
+};
 
 function toEntry(
   row: SignedDocumentRow,
@@ -116,7 +133,14 @@ export class SignatureLookupsService {
   }
 
   async students(authUserId: string, query = ''): Promise<StudentSignature[]> {
-    const instructor = await this.me.approvedInstructorFor(authUserId);
+    const instructor = await this.me.instructorFor(authUserId);
+    const reason = await this.me.onboardingLockFor(instructor);
+    if (reason) {
+      throw new ForbiddenException({
+        message: STUDENTS_LOCK_MESSAGES[reason],
+        reason,
+      });
+    }
     const rows = await this.repo.studentSignatures(
       instructor.id,
       query,

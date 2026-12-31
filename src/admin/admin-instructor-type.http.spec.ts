@@ -94,6 +94,13 @@ async function build(initial: AdminInstructorRow = makeRow()) {
       return Promise.resolve();
     },
   };
+  const synced: { id: string; options: unknown }[] = [];
+  const onboarding = {
+    assignPublished: (id: string, options: unknown) => {
+      synced.push({ id, options });
+      return Promise.resolve(null);
+    },
+  };
   const moduleRef = await Test.createTestingModule({
     controllers: [AdminController],
     providers: [
@@ -102,7 +109,7 @@ async function build(initial: AdminInstructorRow = makeRow()) {
       { provide: AdminRepository, useValue: repo },
       { provide: InstructorsService, useValue: {} },
       { provide: MailerService, useValue: {} },
-      { provide: DocumentOnboardingService, useValue: {} },
+      { provide: DocumentOnboardingService, useValue: onboarding },
       {
         provide: GoLiveService,
         useValue: { stages: () => Promise.resolve(new Map()) },
@@ -123,7 +130,7 @@ async function build(initial: AdminInstructorRow = makeRow()) {
     }),
   );
   await app.listen(0, '127.0.0.1');
-  return { app, rows, audits, upcoming, upcomingCalls };
+  return { app, rows, audits, upcoming, upcomingCalls, synced };
 }
 
 describe('PATCH /admin/instructors/:id/type', () => {
@@ -179,6 +186,14 @@ describe('PATCH /admin/instructors/:id/type', () => {
         metadata: { from: 'affiliated', to: 'non_affiliated' },
       },
     ]);
+    expect(ctx.synced).toEqual([
+      {
+        id: INSTRUCTOR_ID,
+        options: {
+          actor: { userId: ADMIN_ID, role: 'admin', userAgent: 'jest' },
+        },
+      },
+    ]);
   });
 
   it('makes a non-affiliated instructor affiliated without checking classes', async () => {
@@ -203,6 +218,7 @@ describe('PATCH /admin/instructors/:id/type', () => {
       expect(res.body).toMatchObject({ instructorType: type });
       expect(ctx.audits).toEqual([]);
       expect(ctx.upcomingCalls).toEqual([]);
+      expect(ctx.synced).toEqual([]);
     },
   );
 
@@ -218,6 +234,7 @@ describe('PATCH /admin/instructors/:id/type', () => {
     });
     expect(ctx.rows.get(INSTRUCTOR_ID)?.instructor_type).toBe('affiliated');
     expect(ctx.audits).toEqual([]);
+    expect(ctx.synced).toEqual([]);
   });
 
   it.each([

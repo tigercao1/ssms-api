@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { check, type DbResult } from '../database/db-result';
 import { SUPABASE_CLIENT } from '../database/supabase-client.token';
+import type { InstructorType } from '../instructors/instructor-type';
 import {
   DOCUMENT_KINDS,
   type DocumentLanguage,
@@ -19,7 +20,7 @@ export const DOCUMENT_TEMPLATE_TRANSLATION_COLUMNS =
   'updated_by, inserted_at, updated_at';
 export const DOCUMENT_TEMPLATE_COLUMNS =
   'id, kind, audience, title_en, title_zh, description_en, description_zh, required, ' +
-  'status, assign_to, season, published_at, published_by, ' +
+  'status, assign_to, assign_group, season, published_at, published_by, ' +
   'sort_order, source_language, source_key, source_sha256, page_count, pages, fields, ' +
   'updated_by, inserted_at, updated_at, ' +
   `translations:${DOCUMENT_TEMPLATE_TRANSLATIONS_TABLE}(${DOCUMENT_TEMPLATE_TRANSLATION_COLUMNS})`;
@@ -32,10 +33,15 @@ export abstract class DocumentTemplatesRepository {
   /** Every PDF template (not `form` templates), by `sort_order` then English title. */
   abstract list(): Promise<DocumentTemplateRow[]>;
   abstract findById(id: string): Promise<DocumentTemplateRow | null>;
-  /** `live` templates published to `all` of an audience, by `sort_order`; optionally one season only. */
+  /**
+   * `live` templates published to `all` of an audience, by `sort_order`;
+   * optionally one season only, and only the groups that include one
+   * instructor type.
+   */
   abstract listLiveForAll(
     audience: DocumentTemplateRow['audience'],
     season?: string | null,
+    instructorType?: InstructorType,
   ): Promise<DocumentTemplateRow[]>;
   abstract insert(input: NewDocumentTemplate): Promise<DocumentTemplateRow>;
   abstract update(
@@ -94,6 +100,7 @@ export class SupabaseDocumentTemplatesRepository extends DocumentTemplatesReposi
   async listLiveForAll(
     audience: DocumentTemplateRow['audience'],
     season?: string | null,
+    instructorType?: InstructorType,
   ): Promise<DocumentTemplateRow[]> {
     let query = this.supabase
       .from(DOCUMENT_TEMPLATES_TABLE)
@@ -103,6 +110,9 @@ export class SupabaseDocumentTemplatesRepository extends DocumentTemplatesReposi
       .eq('assign_to', 'all');
     if (season) {
       query = query.eq('season', season);
+    }
+    if (instructorType) {
+      query = query.in('assign_group', ['everyone', instructorType]);
     }
     const { data, error } = (await query
       .order('sort_order', { ascending: true })

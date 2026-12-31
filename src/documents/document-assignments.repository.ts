@@ -9,8 +9,10 @@ import {
 import { fetchAllPages } from '../database/pagination';
 import { SUPABASE_CLIENT } from '../database/supabase-client.token';
 import type {
+  ArchivedOutsideGroup,
   AssignmentStatus,
   DocumentAssignmentRow,
+  GroupSyncChange,
   NewAssignmentRow,
   SubjectType,
   TemplateAssignmentStats,
@@ -87,6 +89,18 @@ export abstract class DocumentAssignmentsRepository {
     at: Date,
   ): Promise<string[]>;
   abstract releaseReminderClaim(ids: string[], claimedAt: Date): Promise<void>;
+  /**
+   * Under a row lock on the instructor, archives their open assignments of
+   * group documents whose group no longer includes their type and, when they
+   * are approved, assigns every live group document that does.
+   */
+  abstract syncInstructorGroup(
+    instructorId: string,
+  ): Promise<GroupSyncChange[]>;
+  /** Archives the open assignments of a group document held by instructors outside its group. */
+  abstract archiveOutsideGroup(
+    templateId: string,
+  ): Promise<ArchivedOutsideGroup[]>;
 }
 
 @Injectable()
@@ -320,5 +334,49 @@ export class SupabaseDocumentAssignmentsRepository extends DocumentAssignmentsRe
       .in('id', ids)
       .eq('reminder_claimed_at', claimedAt.toISOString());
     check(error, 'release document reminder claims');
+  }
+
+  async syncInstructorGroup(instructorId: string): Promise<GroupSyncChange[]> {
+    const { data, error } = (await this.supabase.rpc(
+      'sync_instructor_group_documents',
+      { p_instructor_id: instructorId },
+    )) as DbResult<
+      {
+        change: GroupSyncChange['change'];
+        assignment_id: string;
+        template_id: string;
+        season: string | null;
+      }[]
+    >;
+    check(error, 'sync group documents');
+    return (data ?? []).map((row) => ({
+      change: row.change,
+      assignmentId: row.assignment_id,
+      templateId: row.template_id,
+      season: row.season,
+    }));
+  }
+
+  async archiveOutsideGroup(
+    templateId: string,
+  ): Promise<ArchivedOutsideGroup[]> {
+    const { data, error } = (await this.supabase.rpc(
+      'archive_document_outside_group',
+      { p_template_id: templateId },
+    )) as DbResult<
+      {
+        assignment_id: string;
+        subject_id: string;
+        season: string | null;
+        previous_status: AssignmentStatus;
+      }[]
+    >;
+    check(error, 'archive document assignments outside the group');
+    return (data ?? []).map((row) => ({
+      assignmentId: row.assignment_id,
+      subjectId: row.subject_id,
+      season: row.season,
+      previousStatus: row.previous_status,
+    }));
   }
 }

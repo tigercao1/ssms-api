@@ -75,6 +75,7 @@ export function toTemplateSummary(
     required: row.required,
     status: row.status,
     assignTo: row.assign_to,
+    assignGroup: row.assign_group,
     season: row.season,
     publishedAt: row.published_at,
     ...counts,

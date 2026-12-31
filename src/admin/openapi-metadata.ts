@@ -578,6 +578,7 @@ export default async () => {
                 additionalProperties: true,
               },
               consent: { required: true, type: () => Boolean },
+              instructorCode: { required: false, type: () => Object },
             },
             FormQueryDto: { lang: { required: false, enum: ['en', 'zh'] } },
             OriginalPdfQueryDto: {

@@ -1,4 +1,5 @@
 import {
+  Allow,
   IsBoolean,
   IsIn,
   IsInt,
@@ -26,6 +27,9 @@ export class CompleteFormDto {
 
   @IsBoolean()
   consent!: boolean;
+
+  @Allow()
+  instructorCode?: unknown;
 }
 
 export class FormQueryDto {

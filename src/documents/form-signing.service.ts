@@ -36,6 +36,7 @@ import {
 import { SigningInputError } from './signing-input';
 import { storageKeys } from './storage-keys';
 import { PDF_CONTENT_TYPE, sha256Hex } from './template-pdf';
+import { studentNameOf, waiverCodeOf } from './waiver-link';
 
 export const FORM_NOT_FOUND = 'Form not found';
 export const FORM_VERSION_STALE =
@@ -137,6 +138,7 @@ export class FormSigningService {
     const signed = await this.pdfQueue.run(() =>
       this.signAndStore(form, customerId, answers, evidence, now),
     );
+    await this.linkInstructor(signed.assignment, dto.instructorCode, answers);
     return {
       status: 'signed',
       emailed:
@@ -272,6 +274,33 @@ export class FormSigningService {
       ),
       sha256: stamped.sha256,
     };
+  }
+
+  private async linkInstructor(
+    assignment: DocumentAssignmentRow,
+    rawCode: unknown,
+    answers: FormAnswers,
+  ): Promise<void> {
+    const code = waiverCodeOf(rawCode);
+    if (!code) {
+      return;
+    }
+    try {
+      const linked = await this.forms.linkInstructor(
+        assignment.id,
+        code,
+        studentNameOf(answers),
+      );
+      if (!linked) {
+        this.logger.warn(
+          `Form assignment ${assignment.id} was signed with an unknown instructor code`,
+        );
+      }
+    } catch (err) {
+      this.logger.error(
+        `Linking form assignment ${assignment.id} to an instructor failed: ${(err as Error).message}`,
+      );
+    }
   }
 
   private async originalBytes(version: FormVersionRow): Promise<Buffer> {

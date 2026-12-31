@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import type { INestApplication } from '@nestjs/common';
+import { type INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types';
@@ -745,6 +745,96 @@ describe('public form signing (/sign/forms)', () => {
     });
   });
 
+  describe('personal waiver links', () => {
+    const INSTRUCTOR_ID = randomUUID();
+    const CODE = 'abcdefghjk23';
+    let errors: jest.SpyInstance;
+
+    beforeEach(() => {
+      forms.instructorCodes.set(CODE, INSTRUCTOR_ID);
+      errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+    });
+
+    it("links the signature to the instructor with the participant's typed name", async () => {
+      const res = await complete(
+        validBody({
+          instructorCode: ` ${CODE.toUpperCase()} `,
+          answers: {
+            participant_name: 'Leo Chen',
+            email: 'parent@example.com',
+            date: '2026-12-20',
+            guardian_name: 'Mia Chen',
+          },
+          signatures: {
+            participant_signature: png(),
+            guardian_signature: png(),
+          },
+        }),
+      ).expect(201);
+
+      expect(res.body).toEqual({ status: 'signed', emailed: true });
+      expect(forms.links).toEqual([
+        {
+          assignmentId: forms.signed[0].id,
+          instructorId: INSTRUCTOR_ID,
+          studentName: 'Leo Chen',
+        },
+      ]);
+    });
+
+    it.each<[string, unknown]>([
+      ['an unknown code', 'zzzzzzzzzzzz'],
+      ['a malformed code', 'not a code'],
+      ['an instructor id', INSTRUCTOR_ID],
+      ['a number', 12],
+      ['an object', { code: CODE }],
+      ['null', null],
+    ])(
+      'signs with %s exactly as without one',
+      async (_case, instructorCode) => {
+        const res = await complete(validBody({ instructorCode })).expect(201);
+
+        expect(res.body).toEqual({ status: 'signed', emailed: true });
+        expect(forms.signed).toHaveLength(1);
+        expect(forms.links).toEqual([]);
+        expect(errors).not.toHaveBeenCalled();
+      },
+    );
+
+    it('does not look up a code that cannot be one', async () => {
+      await complete(validBody({ instructorCode: 'not a code' })).expect(201);
+      await complete(validBody()).expect(201);
+
+      expect(forms.linkCalls).toEqual([]);
+    });
+
+    it('keeps the signature and logs when the link cannot be saved', async () => {
+      forms.failLink = true;
+
+      const res = await complete(validBody({ instructorCode: CODE })).expect(
+        201,
+      );
+
+      expect(res.body).toEqual({ status: 'signed', emailed: true });
+      expect(forms.signed).toHaveLength(1);
+      expect(errors).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `Linking form assignment ${forms.signed[0].id} to an instructor failed`,
+        ),
+      );
+    });
+
+    it('does not link a signature that failed', async () => {
+      await complete(
+        validBody({ instructorCode: CODE, consent: false }),
+      ).expect(400);
+
+      expect(forms.linkCalls).toEqual([]);
+    });
+  });
+
   describe('throttling', () => {
     it('429s the 11th signature a minute from one IP, other IPs unaffected', async () => {
       const ip = '198.51.100.7';
@@ -866,6 +956,16 @@ describe('public form signing (/sign/forms)', () => {
       expect(text).toContain('Helmet OK Yes');
       expect(text).toContain('Photos OK —');
       expect(text).toContain('Return date 2027-01-03');
+    });
+
+    it('links a form without a participant name under the signer name', async () => {
+      forms.instructorCodes.set('abcdefghjk23', 'instructor-1');
+
+      await sign(body({ instructorCode: 'abcdefghjk23' })).expect(201);
+
+      expect(forms.links).toEqual([
+        expect.objectContaining({ studentName: 'Ana Lima' }),
+      ]);
     });
 
     it.each([

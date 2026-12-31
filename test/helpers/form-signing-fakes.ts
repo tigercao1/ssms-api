@@ -123,6 +123,14 @@ export class InMemoryFormSigningRepository extends FormSigningRepository {
   })[] = [];
   failInsert = false;
   failCopyEmailClaim = false;
+  failLink = false;
+  readonly instructorCodes = new Map<string, string>();
+  readonly links: {
+    assignmentId: string;
+    instructorId: string;
+    studentName: string;
+  }[] = [];
+  readonly linkCalls: { assignmentId: string; code: string }[] = [];
   readonly copyEmailClaims: { emailHash: string; at: number }[] = [];
 
   seedForm(
@@ -219,6 +227,26 @@ export class InMemoryFormSigningRepository extends FormSigningRepository {
     return Promise.resolve(accepted);
   }
 
+  linkInstructor(
+    assignmentId: string,
+    code: string,
+    studentName: string,
+  ): Promise<boolean> {
+    this.linkCalls.push({ assignmentId, code });
+    if (this.failLink) {
+      return Promise.reject(new Error('link failed'));
+    }
+    const instructorId = this.instructorCodes.get(code);
+    if (
+      !instructorId ||
+      this.links.some((l) => l.assignmentId === assignmentId)
+    ) {
+      return Promise.resolve(false);
+    }
+    this.links.push({ assignmentId, instructorId, studentName });
+    return Promise.resolve(true);
+  }
+
   insertSigned(row: NewSignedFormAssignment): Promise<DocumentAssignmentRow> {
     if (this.failInsert) {
       return Promise.reject(new Error('insert failed'));
@@ -275,6 +303,7 @@ export class InMemoryFormAdminRepository extends FormAdminRepository {
     query: string;
     limit: number;
   }[] = [];
+  readonly waiverCodes = new Map<string, string>();
 
   private writes = 0;
 
@@ -481,6 +510,18 @@ export class InMemoryFormAdminRepository extends FormAdminRepository {
     row.subject_id = toCustomerId;
     this.onRelink?.(fromCustomerId, toCustomerId);
     return Promise.resolve(true);
+  }
+
+  instructorWaiverCode(instructorId: string): Promise<string> {
+    let code = this.waiverCodes.get(instructorId);
+    if (!code) {
+      code = randomUUID()
+        .replace(/[^a-z]/g, '')
+        .padEnd(12, 'k')
+        .slice(0, 12);
+      this.waiverCodes.set(instructorId, code);
+    }
+    return Promise.resolve(code);
   }
 
   customerSignatures(customerId: string): Promise<SignedDocumentRow[]> {

@@ -55,6 +55,22 @@ begin
   exception when sqlstate 'SBNA1' then null;
   end;
 
+  perform set_class_status(past, 'completed');
+  perform rebook_class(past, jsonb_build_object(
+    'instructor_id', n, 'starts_at', now() + interval '2 days',
+    'ends_at', now() + interval '2 days' + interval '1 hour'), null);
+  begin
+    perform set_class_status(past, 'scheduled');
+    raise exception 'a completed class of a non-affiliated instructor was moved into the future and set back to scheduled';
+  exception when sqlstate 'SBNA1' then null;
+  end;
+  if (select status from classes where id = past) <> 'completed' then
+    raise exception 'a refused status change still changed the class';
+  end if;
+  perform rebook_class(past, jsonb_build_object(
+    'instructor_id', n, 'starts_at', now() - interval '2 days',
+    'ends_at', now() - interval '2 days' + interval '1 hour'), null);
+
   begin
     perform rebook_class(upcoming, jsonb_build_object(
       'instructor_id', n, 'starts_at', now() + interval '3 days',

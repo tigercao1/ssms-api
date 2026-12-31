@@ -11,6 +11,7 @@ import {
   InMemoryDocumentTemplatesRepository,
   startDocumentsApp,
 } from '../../test/helpers/documents-fakes';
+import { InMemoryCustomersRepository } from '../../test/helpers/customers-fakes';
 import { InMemoryFormAdminRepository } from '../../test/helpers/form-signing-fakes';
 import { recordingAudit } from '../../test/helpers/public-pages-fakes';
 import {
@@ -18,11 +19,13 @@ import {
   seasonsProviders,
 } from '../../test/helpers/seasons-fakes';
 import { AuditService } from '../audit/audit.service';
+import { CustomersRepository } from '../customers/customers.repository';
 import { DocumentAssignmentsRepository } from './document-assignments.repository';
 import { DocumentSubjectsRepository } from './document-subjects.repository';
 import { DocumentTemplatesRepository } from './document-templates.repository';
 import { FormAdminRepository } from './form-admin.repository';
 import { MeDocumentsService } from './me-documents.service';
+import { MeStudentSignaturesController } from './me-student-signatures.controller';
 import { MeWaiverLinkController } from './me-waiver-link.controller';
 import {
   MeWaiverLinkService,
@@ -31,6 +34,7 @@ import {
   WAIVER_LINK_PENDING,
   WAIVER_LINK_REJECTED,
 } from './me-waiver-link.service';
+import { SignatureLookupsService } from './signature-lookups.service';
 
 describe('GET /me/students/waiver-link', () => {
   let app: INestApplication<App>;
@@ -136,5 +140,102 @@ describe('GET /me/students/waiver-link', () => {
       reason: 'onboarding_incomplete',
     });
     expect(forms.waiverCodes.size).toBe(0);
+  });
+});
+
+describe('GET /me/students/waiver-link and GET /me/students/signatures', () => {
+  let app: INestApplication<App>;
+  let subjects: InMemoryDocumentSubjectsRepository;
+  let templates: InMemoryDocumentTemplatesRepository;
+  let assignments: InMemoryDocumentAssignmentsRepository;
+
+  beforeEach(async () => {
+    subjects = new InMemoryDocumentSubjectsRepository();
+    templates = new InMemoryDocumentTemplatesRepository();
+    assignments = new InMemoryDocumentAssignmentsRepository(templates);
+    app = await startDocumentsApp(
+      Test.createTestingModule({
+        controllers: [MeWaiverLinkController, MeStudentSignaturesController],
+        providers: [
+          ...seasonsProviders(),
+          MeWaiverLinkService,
+          SignatureLookupsService,
+          MeDocumentsService,
+          {
+            provide: FormAdminRepository,
+            useValue: new InMemoryFormAdminRepository(),
+          },
+          {
+            provide: CustomersRepository,
+            useValue: new InMemoryCustomersRepository(),
+          },
+          { provide: DocumentSubjectsRepository, useValue: subjects },
+          { provide: DocumentTemplatesRepository, useValue: templates },
+          { provide: DocumentAssignmentsRepository, useValue: assignments },
+          { provide: AuditService, useValue: recordingAudit() },
+          { provide: ConfigService, useValue: { get: () => undefined } },
+        ],
+      }),
+    );
+  });
+
+  afterEach(() => app.close());
+
+  const statusAndReason = async (path: string) => {
+    const res = await request(app.getHttpServer())
+      .get(path)
+      .set('authorization', INSTRUCTOR_AUTH);
+    return [res.status, (res.body as { reason?: string }).reason];
+  };
+
+  it.each([
+    ['pending', { approval_status: 'pending' }, false, 'pending_approval'],
+    ['rejected', { approval_status: 'rejected' }, false, 'rejected'],
+    ['inactive', { is_active: false }, false, 'deactivated'],
+    ['approved with a document left to do', {}, true, 'onboarding_incomplete'],
+    [
+      'non-affiliated and missing basics',
+      { instructor_type: 'non_affiliated', date_of_birth: null },
+      false,
+      'onboarding_incomplete',
+    ],
+  ] as const)(
+    'locks both with the same reason for a %s instructor',
+    async (_case, overrides, openDocument, reason) => {
+      const me = subjects.seedInstructor({
+        auth_user_id: INSTRUCTOR_USER_ID,
+        ...overrides,
+      });
+      if (openDocument) {
+        assignments.seed({
+          template_id: templates.seed({}).id,
+          subject_id: me.id,
+          status: 'assigned',
+          season: SEASON_2026.key,
+        });
+      }
+
+      expect(await statusAndReason('/me/students/waiver-link')).toEqual([
+        403,
+        reason,
+      ]);
+      expect(await statusAndReason('/me/students/signatures')).toEqual([
+        403,
+        reason,
+      ]);
+    },
+  );
+
+  it('opens both once onboarding is complete', async () => {
+    subjects.seedInstructor({ auth_user_id: INSTRUCTOR_USER_ID });
+
+    expect(await statusAndReason('/me/students/waiver-link')).toEqual([
+      200,
+      undefined,
+    ]);
+    expect(await statusAndReason('/me/students/signatures')).toEqual([
+      200,
+      undefined,
+    ]);
   });
 });

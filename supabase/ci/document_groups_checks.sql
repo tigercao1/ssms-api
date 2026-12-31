@@ -79,12 +79,15 @@ $$;
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111611', 'ci-group-switch@example.com'),
-  ('11111111-1111-4111-8111-111111111612', 'ci-group-pending@example.com');
+  ('11111111-1111-4111-8111-111111111612', 'ci-group-pending@example.com'),
+  ('11111111-1111-4111-8111-111111111613', 'ci-group-inactive@example.com');
 insert into instructors (id, auth_user_id, email, approval_status, is_active, instructor_type) values
   ('22222222-2222-4222-8222-222222222611', '11111111-1111-4111-8111-111111111611',
    'ci-group-switch@example.com', 'approved', true, 'affiliated'),
   ('22222222-2222-4222-8222-222222222612', '11111111-1111-4111-8111-111111111612',
-   'ci-group-pending@example.com', 'pending', true, 'non_affiliated');
+   'ci-group-pending@example.com', 'pending', true, 'non_affiliated'),
+  ('22222222-2222-4222-8222-222222222613', '11111111-1111-4111-8111-111111111613',
+   'ci-group-inactive@example.com', 'approved', false, 'non_affiliated');
 insert into document_templates (id, kind, audience, title_en, status, assign_to, assign_group, season, source_key)
 values
   ('33333333-3333-4333-8333-333333333611', 'read', 'instructor', 'CI sync ours open',
@@ -102,7 +105,8 @@ insert into document_assignments (template_id, subject_type, subject_id, season,
   ('33333333-3333-4333-8333-333333333612', 'instructor', '22222222-2222-4222-8222-222222222611', '2026/27', 'completed', now()),
   ('33333333-3333-4333-8333-333333333613', 'instructor', '22222222-2222-4222-8222-222222222611', '2026/27', 'assigned', null),
   ('33333333-3333-4333-8333-333333333615', 'instructor', '22222222-2222-4222-8222-222222222611', '2026/27', 'assigned', null),
-  ('33333333-3333-4333-8333-333333333611', 'instructor', '22222222-2222-4222-8222-222222222612', '2026/27', 'assigned', null);
+  ('33333333-3333-4333-8333-333333333611', 'instructor', '22222222-2222-4222-8222-222222222612', '2026/27', 'assigned', null),
+  ('33333333-3333-4333-8333-333333333611', 'instructor', '22222222-2222-4222-8222-222222222613', '2026/27', 'assigned', null);
 
 update instructors set instructor_type = 'non_affiliated'
  where id = '22222222-2222-4222-8222-222222222611';
@@ -142,6 +146,24 @@ begin
    where t.title_en like 'CI sync %';
   if got is distinct from 'archived:CI sync ours open' then
     raise exception 'pending sync must only archive: %', got;
+  end if;
+
+  select string_agg(s.change || ':' || t.title_en, ',' order by s.change, t.title_en) into got
+    from public.sync_instructor_group_documents('22222222-2222-4222-8222-222222222613') s
+    join document_templates t on t.id = s.template_id
+   where t.title_en like 'CI sync %';
+  if got is distinct from 'archived:CI sync ours open' then
+    raise exception 'deactivated sync must only archive: %', got;
+  end if;
+
+  update instructors set is_active = true
+   where id = '22222222-2222-4222-8222-222222222613';
+  select string_agg(s.change || ':' || t.title_en, ',' order by s.change, t.title_en) into got
+    from public.sync_instructor_group_documents('22222222-2222-4222-8222-222222222613') s
+    join document_templates t on t.id = s.template_id
+   where t.title_en like 'CI sync %';
+  if got is distinct from 'created:CI sync everyone,created:CI sync theirs' then
+    raise exception 'reactivated sync must assign the group documents: %', got;
   end if;
 
   if exists (select 1 from public.sync_instructor_group_documents(

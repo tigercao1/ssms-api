@@ -647,7 +647,7 @@ export class InMemoryDocumentAssignmentsRepository extends DocumentAssignmentsRe
         });
       }
     }
-    if (instructor.approval_status === 'approved') {
+    if (instructor.approval_status === 'approved' && instructor.is_active) {
       const live = [...this.templates.rows.values()]
         .filter(
           (t) =>

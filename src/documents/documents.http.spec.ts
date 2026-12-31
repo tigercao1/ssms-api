@@ -1604,6 +1604,38 @@ describe('documents HTTP', () => {
         });
       });
 
+      it.each([
+        ['a zero-width space', { first_name: '\u200b' }],
+        ['a Hangul filler', { last_name: '\u3164' }],
+        ['invisible characters around spaces', { last_name: ' \u200d\ufeff ' }],
+      ])(
+        'counts a legal name made only of %s as missing',
+        async (_label, name) => {
+          const me = await nonAffiliated(name);
+          certify(me.id);
+          signRequired(me.id);
+          await expect(get().expect(200)).resolves.toMatchObject({
+            body: { complete: false, missingBasics: ['legalName'] },
+          });
+        },
+      );
+
+      it.each([
+        ['Chinese', { first_name: '小明', last_name: '李' }],
+        ['accented', { first_name: 'Zoë', last_name: 'Gagné-Côté' }],
+        [
+          'decomposed accents',
+          { first_name: 'Rene\u0301', last_name: 'Lo\u0308we' },
+        ],
+      ])('accepts a %s legal name', async (_label, name) => {
+        const me = await nonAffiliated(name);
+        certify(me.id);
+        signRequired(me.id);
+        await expect(get().expect(200)).resolves.toMatchObject({
+          body: { complete: true, missingBasics: [] },
+        });
+      });
+
       it('reports the basics but not documents while pending approval', async () => {
         await nonAffiliated({ approval_status: 'pending', first_name: null });
         await expect(get().expect(200)).resolves.toMatchObject({

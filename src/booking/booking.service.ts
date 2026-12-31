@@ -71,6 +71,7 @@ export const GOOGLE_WRITE_FAILED = 'Google Calendar request failed';
 export const START_NOT_ALIGNED = 'START_NOT_ALIGNED';
 export const START_NOT_ALIGNED_MESSAGE = `Lessons must start on a ${BOOKING_START_STEP_MINUTES}-minute boundary`;
 export const BOOKING_CONFLICT_CODE = 'SB409';
+export const NON_AFFILIATED_CLASS_CODE = 'SBNA1';
 export const PG_NO_DATA_FOUND = 'P0002';
 
 const MINUTE_MS = 60_000;
@@ -747,6 +748,8 @@ function databaseHttp(err: unknown): unknown {
   switch (err.code) {
     case BOOKING_CONFLICT_CODE:
       return busy([]);
+    case NON_AFFILIATED_CLASS_CODE:
+      return new BadRequestException(INSTRUCTOR_NOT_BOOKABLE);
     case PG_NO_DATA_FOUND:
       return new ConflictException(CLASS_CANCELLED);
     case PG_FOREIGN_KEY_VIOLATION:

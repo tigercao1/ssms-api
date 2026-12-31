@@ -115,8 +115,11 @@ export interface AdminInstructorPatch {
   approval_status?: ApprovalStatus;
   is_active?: boolean;
   display_order?: number | null;
-  instructor_type?: InstructorType;
 }
+
+export type InstructorTypeChange =
+  | { outcome: 'not_found' | 'unchanged' | 'updated' }
+  | { outcome: 'upcoming_classes'; count: number };
 
 /**
  * Reference (lookup) tables an admin can append rows to (T6.7). Keyed by the

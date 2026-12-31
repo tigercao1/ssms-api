@@ -417,7 +417,7 @@ describe('/me/insurance', () => {
       });
     });
 
-    it('locks a non-affiliated instructor until the legal name, date of birth and an approved card are in', async () => {
+    it('locks a non-affiliated instructor until the legal name, date of birth, an approved card and a required document are in', async () => {
       const ada = ctx.repo.instructors.get(ADA_INSTRUCTOR)!;
       Object.assign(ada, {
         instructor_type: 'non_affiliated',
@@ -444,6 +444,11 @@ describe('/me/insurance', () => {
           valid_until: '2027-04-30',
         }),
       );
+      await expect(overview()).resolves.toMatchObject({
+        locked: true,
+        lockReason: 'onboarding_incomplete',
+      });
+      assign('completed');
       await expect(overview()).resolves.toMatchObject({
         locked: false,
         lockReason: null,

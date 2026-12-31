@@ -181,7 +181,7 @@ function startListApp(
   );
 }
 
-function makeNonAffiliated(
+function makeCompleteNonAffiliated(
   ctx: { repo: InMemoryInstructorList; goLive: StageLookup },
   ...ns: number[]
 ) {
@@ -412,9 +412,9 @@ describe('GET /admin/instructors', () => {
     expect(ctx.repo.calls[0].filter).toEqual({ status: 'pending' });
   });
 
-  it('narrows by instructor type and returns the type with a null stage for non-affiliated', async () => {
+  it('narrows by instructor type and returns a null stage for a non-affiliated instructor who is complete', async () => {
     ctx = await build(10);
-    makeNonAffiliated(ctx, 9, 4);
+    makeCompleteNonAffiliated(ctx, 9, 4);
     const res = await list('?instructorType=non_affiliated').expect(200);
     expect(
       (res.body as AdminInstructorListRecord[]).map((r) => [
@@ -445,9 +445,9 @@ describe('GET /admin/instructors', () => {
     expect(paged.headers['x-total-count']).toBe('8');
   });
 
-  it('never matches a non-affiliated instructor on a stage filter', async () => {
+  it('never matches a complete non-affiliated instructor on a stage filter', async () => {
     ctx = await build(14);
-    makeNonAffiliated(ctx, 14, 7);
+    makeCompleteNonAffiliated(ctx, 14, 7);
     const res = await list(`?stage=${INSTRUCTOR_STAGES.join(',')}`).expect(200);
     expect(ids(res)).toEqual(
       newestFirst(13, 12, 11, 10, 9, 8, 6, 5, 4, 3, 2, 1),
@@ -512,7 +512,7 @@ describe('GET /admin/instructors/stage-counts', () => {
 
   it('leaves non-affiliated instructors out of every count', async () => {
     ctx = await build(14);
-    makeNonAffiliated(ctx, 14, 7);
+    makeCompleteNonAffiliated(ctx, 14, 7);
     const res = await counts().set('Authorization', admin).expect(200);
     expect(
       Object.values(res.body as Record<string, number>).reduce(

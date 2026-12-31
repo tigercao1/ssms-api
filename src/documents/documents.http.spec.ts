@@ -1515,18 +1515,40 @@ describe('documents HTTP', () => {
         );
       };
 
-      it('is complete with a legal name, date of birth and one approved card', async () => {
+      const signRequired = (instructorId: string) => {
+        const template = ctx.templates.seed({
+          title_en: 'Waiver',
+          source_key: 'k',
+        });
+        ctx.assignments.seed({
+          template_id: template.id,
+          subject_id: instructorId,
+          status: 'completed',
+        });
+      };
+
+      it('is complete with a legal name, date of birth, one approved card and a signed required document', async () => {
         const me = await nonAffiliated();
         certify(me.id);
+        signRequired(me.id);
         await expect(get().expect(200)).resolves.toMatchObject({
           body: { complete: true, missingBasics: [] },
         });
       });
 
       it('is not complete with zero cards', async () => {
-        await nonAffiliated();
+        const me = await nonAffiliated();
+        signRequired(me.id);
         await expect(get().expect(200)).resolves.toMatchObject({
           body: { complete: false, missingBasics: ['membershipCard'] },
+        });
+      });
+
+      it('stays locked while no required document is assigned for the season', async () => {
+        const me = await nonAffiliated();
+        certify(me.id);
+        await expect(get().expect(200)).resolves.toMatchObject({
+          body: { complete: false, missingBasics: ['documents'] },
         });
       });
 
@@ -1534,11 +1556,35 @@ describe('documents HTTP', () => {
         ['expired', { valid_until: addDays(today, -1) }],
         ['rejected', { review_status: 'rejected' as const }],
         ['awaiting review', { review_status: 'pending' as const }],
-      ])('counts a card that is %s as missing', async (_label, upload) => {
+      ])(
+        'is not complete with a card that is %s, shown on the card item',
+        async (_label, upload) => {
+          const me = await nonAffiliated();
+          certify(me.id, upload);
+          signRequired(me.id);
+          await expect(get().expect(200)).resolves.toMatchObject({
+            body: { complete: false, missingBasics: [] },
+          });
+        },
+      );
+
+      it('is not complete while a second card is pending', async () => {
         const me = await nonAffiliated();
-        certify(me.id, upload);
+        ctx.subjects.certifications.set(me.id, [
+          { org: 'csia', track: 'regular', level: 2 },
+          { org: 'casi', track: 'regular', level: 1 },
+        ]);
+        ctx.subjects.uploads.push(
+          certificationUploadRow({ instructor_id: me.id }),
+          certificationUploadRow({
+            instructor_id: me.id,
+            org: 'casi',
+            review_status: 'pending',
+          }),
+        );
+        signRequired(me.id);
         await expect(get().expect(200)).resolves.toMatchObject({
-          body: { complete: false, missingBasics: ['membershipCard'] },
+          body: { complete: false, missingBasics: [] },
         });
       });
 
@@ -1549,6 +1595,7 @@ describe('documents HTTP', () => {
           date_of_birth: null,
         });
         certify(me.id);
+        signRequired(me.id);
         await expect(get().expect(200)).resolves.toMatchObject({
           body: {
             complete: false,
@@ -1557,7 +1604,7 @@ describe('documents HTTP', () => {
         });
       });
 
-      it('reports the basics while pending approval', async () => {
+      it('reports the basics but not documents while pending approval', async () => {
         await nonAffiliated({ approval_status: 'pending', first_name: null });
         await expect(get().expect(200)).resolves.toMatchObject({
           body: {

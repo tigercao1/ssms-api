@@ -251,7 +251,12 @@ export const BASICS_COLUMNS =
 
 export type BasicsSource = Pick<
   DocumentInstructorRow,
-  'instructor_type' | 'first_name' | 'last_name' | 'date_of_birth'
+  | 'instructor_type'
+  | 'first_name'
+  | 'last_name'
+  | 'date_of_birth'
+  | 'approval_status'
+  | 'is_active'
 >;
 
 /** One `instructor_certifications` row. */
@@ -468,7 +473,11 @@ export type OnboardingLockReason =
   | ChecklistLockReason
   | 'onboarding_incomplete';
 
-export type MissingBasic = 'legalName' | 'dateOfBirth' | 'membershipCard';
+export type MissingBasic =
+  | 'legalName'
+  | 'dateOfBirth'
+  | 'membershipCard'
+  | 'documents';
 
 /** `GET /me/documents`; while `locked`, `items` is a preview and nothing is assigned. */
 export interface Checklist {

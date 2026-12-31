@@ -85,13 +85,14 @@ export function missingBasics(
   if (!instructor.date_of_birth) {
     missing.push('dateOfBirth');
   }
-  if (
-    !items.some(
-      (item) =>
-        item.type === 'certification' && isCertificationSatisfied(item.state),
-    )
-  ) {
+  if (!items.some((item) => item.type === 'certification')) {
     missing.push('membershipCard');
+  }
+  if (
+    lockFor(instructor) === null &&
+    !items.some((item) => item.type === 'document' && item.required)
+  ) {
+    missing.push('documents');
   }
   return missing;
 }
@@ -288,7 +289,7 @@ export class MeDocumentsService {
       today,
       locked,
     );
-    const basics = missingBasics(instructor, certificationItems);
+    const lockedBasics = missingBasics(instructor, certificationItems);
     if (
       lock?.reason === REJECTED_REASON ||
       lock?.reason === DEACTIVATED_REASON
@@ -298,7 +299,7 @@ export class MeDocumentsService {
         locked: true,
         lockReason: lock.reason,
         complete: false,
-        missingBasics: basics,
+        missingBasics: lockedBasics,
         items: [],
       };
     }
@@ -313,18 +314,19 @@ export class MeDocumentsService {
         locked: true,
         lockReason: PENDING_APPROVAL_REASON,
         complete: false,
-        missingBasics: basics,
+        missingBasics: lockedBasics,
         items: [...published.map(toPreviewItem), ...certificationItems],
       };
     }
     const { season, documents } = await this.currentDocuments(instructor.id);
     const items = [...documents, ...certificationItems];
+    const unlockedBasics = missingBasics(instructor, items);
     return {
       season,
       locked: false,
       lockReason: null,
-      complete: basics.length === 0 && isOnboardingComplete(items),
-      missingBasics: basics,
+      complete: isOnboardingCompleteFor(instructor, items),
+      missingBasics: unlockedBasics,
       items,
     };
   }

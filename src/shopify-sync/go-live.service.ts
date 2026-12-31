@@ -10,6 +10,7 @@ import {
 } from '../documents/me-documents.service';
 import type {
   CertificationUploadRow,
+  ChecklistItem,
   DocumentChecklistItem,
 } from '../documents/documents.types';
 import {
@@ -21,7 +22,11 @@ import {
   type GoLiveStatus,
   verifiedCertifications,
 } from './go-live';
-import { type InstructorStage, instructorStage } from './instructor-stage';
+import {
+  type InstructorStage,
+  instructorStage,
+  nonAffiliatedStage,
+} from './instructor-stage';
 import { InstructorSyncRepository } from './instructor-sync.repository';
 import { isNonAffiliated } from '../instructors/instructor-type';
 import {
@@ -73,24 +78,21 @@ function isLive(
   return isVisible(snapshot.instructor) && state?.last_status === 'active';
 }
 
-function onboardingComplete(
+function onboardingItems(
   snapshot: InstructorSnapshot,
   certificationUploads: CertificationUploadRow[],
   documents: DocumentChecklistItem[],
   today: string,
-): boolean {
-  return (
-    lockFor(snapshot.instructor) === null &&
-    isOnboardingCompleteFor(snapshot.instructor, [
-      ...documents,
-      ...toCertificationItems(
-        snapshot.certifications,
-        certificationUploads,
-        today,
-        false,
-      ),
-    ])
-  );
+): ChecklistItem[] {
+  return [
+    ...documents,
+    ...toCertificationItems(
+      snapshot.certifications,
+      certificationUploads,
+      today,
+      false,
+    ),
+  ];
 }
 
 @Injectable()
@@ -170,23 +172,26 @@ export class GoLiveService {
           instructorUploads,
           instructorDocuments,
         );
+        const items = onboardingItems(
+          snapshot,
+          instructorUploads,
+          instructorDocuments,
+          today,
+        );
         return [
           id,
           {
             stage: isNonAffiliated(snapshot.instructor)
-              ? null
+              ? nonAffiliatedStage(goLive, items, today)
               : instructorStage(
                   goLive,
                   goLiveReadiness(goLive, today),
                   isLive(snapshot, states.get(id)),
                   today,
                 ),
-            onboardingComplete: onboardingComplete(
-              snapshot,
-              instructorUploads,
-              instructorDocuments,
-              today,
-            ),
+            onboardingComplete:
+              lockFor(snapshot.instructor) === null &&
+              isOnboardingCompleteFor(snapshot.instructor, items),
             certifications: snapshot.certifications,
             trainers: snapshot.trainers,
           },

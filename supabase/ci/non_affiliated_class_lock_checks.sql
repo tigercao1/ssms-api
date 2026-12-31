@@ -258,3 +258,67 @@ begin
   perform dblink_disconnect('lock_second');
 end
 $$;
+
+do $$
+declare
+  v_conn text := 'dbname=' || current_database() || ' user=' || current_user;
+  v_error text;
+begin
+  perform dblink_connect('sync_setup', v_conn);
+  perform dblink_connect('sync_first', v_conn);
+  perform dblink_connect('sync_second', v_conn);
+  perform dblink_exec('sync_setup', $q$
+    insert into auth.users (id, email) values
+      ('11111111-1111-4111-8111-111111111c31', 'ci-lock-sync@example.com');
+    insert into instructors (id, auth_user_id, email, approval_status, is_active, instructor_type) values
+      ('22222222-2222-4222-8222-222222222c31', '11111111-1111-4111-8111-111111111c31', 'ci-lock-sync@example.com', 'approved', true, 'affiliated')$q$);
+
+  perform dblink_exec('sync_first', 'begin');
+  perform * from dblink('sync_first', $q$select book_classes(null, jsonb_build_array(jsonb_build_object(
+    'id', '55555555-5555-4555-8555-555555555c31', 'instructor_id', '22222222-2222-4222-8222-222222222c31',
+    'starts_at', now() + interval '3 days', 'ends_at', now() + interval '3 days 1 hour')))::text$q$) as t (r text);
+  perform dblink_send_query('sync_second',
+    $q$select count(*)::text from sync_instructor_group_documents('22222222-2222-4222-8222-222222222c31')$q$);
+  perform pg_sleep(0.3);
+  perform * from dblink('sync_first', $q$select book_classes(null, jsonb_build_array(jsonb_build_object(
+    'id', '55555555-5555-4555-8555-555555555c32', 'instructor_id', '22222222-2222-4222-8222-222222222c31',
+    'starts_at', now() + interval '4 days', 'ends_at', now() + interval '4 days 1 hour')))::text$q$) as t (r text);
+  perform dblink_exec('sync_first', 'commit');
+  perform * from dblink_get_result('sync_second', false) as t (r text);
+  v_error := dblink_error_message('sync_second');
+  perform * from dblink_get_result('sync_second', false) as t (r text);
+  if v_error <> 'OK' then
+    raise exception 'a document sync waiting on a booking ended with: %', v_error;
+  end if;
+
+  perform dblink_exec('sync_first', 'begin');
+  perform * from dblink('sync_first',
+    $q$select count(*)::text from sync_instructor_group_documents('22222222-2222-4222-8222-222222222c31')$q$) as t (r text);
+  perform dblink_send_query('sync_second', $q$select book_classes(null, jsonb_build_array(jsonb_build_object(
+    'id', '55555555-5555-4555-8555-555555555c33', 'instructor_id', '22222222-2222-4222-8222-222222222c31',
+    'starts_at', now() + interval '5 days', 'ends_at', now() + interval '5 days 1 hour')))::text$q$);
+  perform pg_sleep(0.3);
+  perform * from dblink('sync_first',
+    $q$select set_instructor_type('22222222-2222-4222-8222-222222222c31', 'non_affiliated')::text$q$) as t (r text);
+  perform dblink_exec('sync_first', 'commit');
+  perform * from dblink_get_result('sync_second', false) as t (r text);
+  v_error := dblink_error_message('sync_second');
+  perform * from dblink_get_result('sync_second', false) as t (r text);
+  if v_error <> 'OK' then
+    raise exception 'a booking waiting on a document sync ended with: %', v_error;
+  end if;
+  if (select n from dblink('sync_setup', $q$select count(*) from classes
+        where instructor_id = '22222222-2222-4222-8222-222222222c31' and status = 'scheduled'$q$) as t (n bigint)) <> 3 then
+    raise exception 'bookings racing a document sync were lost';
+  end if;
+
+  perform dblink_exec('sync_setup', $q$
+    delete from classes where instructor_id = '22222222-2222-4222-8222-222222222c31';
+    delete from document_assignments where subject_id = '22222222-2222-4222-8222-222222222c31';
+    delete from instructors where id = '22222222-2222-4222-8222-222222222c31';
+    delete from auth.users where id = '11111111-1111-4111-8111-111111111c31'$q$);
+  perform dblink_disconnect('sync_setup');
+  perform dblink_disconnect('sync_first');
+  perform dblink_disconnect('sync_second');
+end
+$$;

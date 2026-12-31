@@ -33,6 +33,7 @@ import { InstructorCalendarsController } from './instructor-calendars.controller
 import { InstructorCalendarsRepository } from './instructor-calendars.repository';
 import {
   CALENDAR_ALREADY_LINKED,
+  CALENDAR_NON_AFFILIATED,
   InstructorCalendarsService,
 } from './instructor-calendars.service';
 import { LessonTypesController } from './lesson-types.controller';
@@ -47,6 +48,7 @@ import {
   PAY_RATE_INSTRUCTOR_NOT_FOUND,
   PAY_RATE_LESSON_TYPE_NOT_FOUND,
   PAY_RATE_OVERLAP,
+  PAY_RATE_INSTRUCTOR_NON_AFFILIATED,
   PAY_RATE_RANGE_INVALID,
   PayRatesService,
 } from './pay-rates.service';
@@ -339,6 +341,28 @@ describe('lessons admin HTTP', () => {
         targetId: (res.body as { id: string }).id,
         metadata: { after: { rateUnit: 'hour' } },
       });
+    });
+
+    it('refuses a new rate for a non-affiliated instructor but keeps their existing rates editable', async () => {
+      const existing = await create({
+        instructorId: EDDIE_ID,
+        hourlyRate: 40,
+        effectiveFrom: '2026-11-01',
+      }).expect(201);
+      ctx.payRates.nonAffiliatedIds.add(EDDIE_ID);
+      const res = await create({
+        instructorId: EDDIE_ID,
+        hourlyRate: 50,
+        effectiveFrom: '2027-11-01',
+      }).expect(400);
+      expect((res.body as { message: string }).message).toBe(
+        PAY_RATE_INSTRUCTOR_NON_AFFILIATED,
+      );
+      await http()
+        .patch(`/admin/pay-rates/${(existing.body as { id: string }).id}`)
+        .set('Authorization', admin)
+        .send({ hourlyRate: 45 })
+        .expect(200);
     });
 
     it('creates a daily rate and switches its unit with PATCH, auditing the unit', async () => {
@@ -1201,6 +1225,22 @@ describe('lessons admin HTTP', () => {
           },
         }),
       ]);
+    });
+
+    it('refuses a new link for a non-affiliated instructor but still unlinks', async () => {
+      await set({ googleCalendarId: 'eddie@example.com' }).expect(200);
+      ctx.calendars.nonAffiliatedIds.add(EDDIE_ID);
+      const res = await set({ googleCalendarId: 'eddie-2@example.com' }).expect(
+        400,
+      );
+      expect((res.body as { message: string }).message).toBe(
+        CALENDAR_NON_AFFILIATED,
+      );
+      expect(ctx.calendars.rows.get(EDDIE_ID)).toMatchObject({
+        google_calendar_id: 'eddie@example.com',
+      });
+      await set({ googleCalendarId: null }).expect(200);
+      expect(ctx.calendars.rows.has(EDDIE_ID)).toBe(false);
     });
 
     it('accepts and ignores matchStatus from the deployed portal', async () => {

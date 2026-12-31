@@ -329,12 +329,9 @@ export class BookingService {
         throw new BadRequestException(LESSON_TYPE_NOT_FOUND);
       }
     }
-    if (
-      instructorChanged &&
-      isNonAffiliated(await this.findInstructor(instructorId))
-    ) {
-      throw new BadRequestException(INSTRUCTOR_NOT_BOOKABLE);
-    }
+    const newInstructor = instructorChanged
+      ? await this.findInstructor(instructorId)
+      : null;
     const customers = dto.customerIds
       ? await this.findCustomers(dto.customerIds)
       : null;
@@ -343,6 +340,13 @@ export class BookingService {
       end: new Date(current.ends_at),
     };
     const start = dto.startsAt ? new Date(dto.startsAt) : previous.start;
+    if (
+      newInstructor &&
+      (isNonAffiliated(newInstructor) ||
+        (start.getTime() >= this.clock.now() && !isBookable(newInstructor)))
+    ) {
+      throw new BadRequestException(INSTRUCTOR_NOT_BOOKABLE);
+    }
     const durationMs = lessonType
       ? lessonType.duration_min * MINUTE_MS
       : previous.end.getTime() - previous.start.getTime();

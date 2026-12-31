@@ -126,7 +126,11 @@ export class InstructorsService {
             template: 'admin.instructor_pending',
             to: admin.email,
             language: resolveEmailLanguage(admin.preferredLanguage),
-            vars: { instructorEmail: row.email, reviewUrl },
+            vars: {
+              instructorEmail: row.email,
+              reviewUrl,
+              instructorType: row.instructor_type,
+            },
             mode: 'background',
             authUserId: admin.authUserId,
             metadata: { pendingInstructorId: row.id },

@@ -1673,6 +1673,33 @@ describe('booking admin HTTP', () => {
       expect(ctx.repo.classes[0].instructor_id).toBe(AMY_ID);
     });
 
+    it('refuses to move an upcoming lesson to an inactive instructor', async () => {
+      withEvent();
+      ctx.repo.instructors.find((i) => i.id === BEN_ID)!.is_active = false;
+      const res = await patch(CLASS_A, { instructorId: BEN_ID }).expect(400);
+      expect(err(res).message).toBe(INSTRUCTOR_NOT_BOOKABLE);
+    });
+
+    it('still edits a past lesson of an instructor who became non-affiliated', async () => {
+      ctx.repo.add({
+        id: CLASS_A,
+        status: 'completed',
+        starts_at: '2026-12-01T15:00:00.000Z',
+        ends_at: '2026-12-01T16:00:00.000Z',
+        customer_ids: [MEI_ID],
+      });
+      ctx.repo.instructors.find((i) => i.id === AMY_ID)!.instructor_type =
+        'non_affiliated';
+      await patch(CLASS_A, {
+        startsAt: '2026-12-01T15:30:00.000Z',
+        notes: 'settled',
+      }).expect(200);
+      expect(ctx.repo.classes[0]).toMatchObject({
+        instructor_id: AMY_ID,
+        notes: 'settled',
+      });
+    });
+
     it('rejects unknown references', async () => {
       withEvent();
       await patch(CLASS_A, { lessonTypeId: UNKNOWN_ID }).expect(400);

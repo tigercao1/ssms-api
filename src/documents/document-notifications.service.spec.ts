@@ -69,6 +69,7 @@ describe('DocumentNotificationsService', () => {
             { titleEn: 'Safety policy', titleZh: null, kind: 'read' },
           ],
           onboardingUrl: `${FAKE_PORTAL_URL}/onboarding`,
+          nonAffiliated: false,
           approved: false,
         },
         mode: 'background',

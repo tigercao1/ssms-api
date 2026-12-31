@@ -1,3 +1,4 @@
+import type { InstructorType } from '../../src/instructors/instructor-type';
 import {
   DatabaseError,
   PG_EXCLUSION_VIOLATION,
@@ -245,8 +246,19 @@ export class InMemoryInstructorCalendarsRepository extends InstructorCalendarsRe
   >();
   private clock = new Clock();
 
+  nonAffiliatedIds = new Set<string>();
+
   instructorExists(id: string): Promise<boolean> {
     return Promise.resolve(this.instructors.some((i) => i.id === id));
+  }
+
+  instructorType(id: string): Promise<InstructorType | null> {
+    if (!this.instructors.some((i) => i.id === id)) {
+      return Promise.resolve(null);
+    }
+    return Promise.resolve(
+      this.nonAffiliatedIds.has(id) ? 'non_affiliated' : 'affiliated',
+    );
   }
 
   listInstructors(): Promise<CalendarInstructorRow[]> {
@@ -413,7 +425,17 @@ export class InMemoryPayRatesRepository extends PayRatesRepository {
   rows: PayRateRow[] = [];
   lessonTypeIds = new Set<string>();
   instructorIds = new Set([EDDIE_ID, ERIC_ID]);
+  nonAffiliatedIds = new Set<string>();
   private clock = new Clock();
+
+  instructorType(instructorId: string): Promise<InstructorType | null> {
+    if (!this.instructorIds.has(instructorId)) {
+      return Promise.resolve(null);
+    }
+    return Promise.resolve(
+      this.nonAffiliatedIds.has(instructorId) ? 'non_affiliated' : 'affiliated',
+    );
+  }
 
   list(filter: PayRateFilter): Promise<PayRateRow[]> {
     return Promise.resolve(

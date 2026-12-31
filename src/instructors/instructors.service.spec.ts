@@ -266,6 +266,28 @@ describe('InstructorsService', () => {
       expect(repo.rows[0].instructor_type).toBe('non_affiliated');
     });
 
+    it('states the type in the admin email about the new pending row', async () => {
+      repo.admins = [
+        {
+          authUserId: 'admin-1',
+          email: 'boss@example.com',
+          preferredLanguage: 'en',
+        },
+      ];
+      await service.getOrCreateForUser('auth-1', 'a@b.com', {
+        instructor_type: 'non_affiliated',
+      });
+      await flush();
+      expect(mailer.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          template: 'admin.instructor_pending',
+          vars: expect.objectContaining({
+            instructorType: 'non_affiliated',
+          }) as unknown,
+        }),
+      );
+    });
+
     it.each([
       ['missing', undefined],
       ['affiliated', 'affiliated'],
@@ -352,7 +374,11 @@ describe('InstructorsService', () => {
         template: 'admin.instructor_pending',
         to: 'boss@example.com',
         language: 'en',
-        vars: { instructorEmail: 'new@b.com', reviewUrl },
+        vars: {
+          instructorEmail: 'new@b.com',
+          reviewUrl,
+          instructorType: 'affiliated',
+        },
         mode: 'background',
         authUserId: 'admin-1',
         metadata: { pendingInstructorId: profile.id },

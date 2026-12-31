@@ -311,6 +311,28 @@ describe('AdminService', () => {
       });
     });
 
+    it.each(['approved', 'rejected'] as const)(
+      'sends %s with the non-affiliated wording to a non-affiliated instructor',
+      async (status) => {
+        repo.findInstructorById.mockResolvedValue(
+          makeRow({ instructor_type: 'non_affiliated' }),
+        );
+        repo.updateInstructor.mockResolvedValue(
+          makeRow({
+            approval_status: status,
+            instructor_type: 'non_affiliated',
+          }),
+        );
+        await service.setApprovalStatus('id', status);
+        expect(mailer.send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            template: status,
+            vars: expect.objectContaining({ nonAffiliated: true }) as unknown,
+          }),
+        );
+      },
+    );
+
     it('skips the plain approval email when documents were assigned', async () => {
       repo.findInstructorById.mockResolvedValue(makeRow());
       repo.updateInstructor.mockResolvedValue(
@@ -558,6 +580,28 @@ describe('AdminService', () => {
         }),
       );
     });
+
+    it.each([
+      ['deactivated', true, false],
+      ['reactivated', false, true],
+    ] as const)(
+      'sends %s with the non-affiliated wording to a non-affiliated instructor',
+      async (template, from, to) => {
+        repo.findInstructorById.mockResolvedValue(
+          makeRow({ is_active: from, instructor_type: 'non_affiliated' }),
+        );
+        repo.updateInstructor.mockResolvedValue(
+          makeRow({ is_active: to, instructor_type: 'non_affiliated' }),
+        );
+        await service.setActive('id', to);
+        expect(mailer.send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            template,
+            vars: expect.objectContaining({ nonAffiliated: true }) as unknown,
+          }),
+        );
+      },
+    );
 
     it('assigns published onboarding documents when an approved instructor is reactivated', async () => {
       repo.findInstructorById.mockResolvedValue(

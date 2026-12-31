@@ -76,6 +76,7 @@ describe('CertificationExpiryService.run', () => {
           level: 2,
           validUntil: row.valid_until,
           uploadUrl: 'https://portal.example.com/onboarding',
+          nonAffiliated: false,
         },
         mode: 'background',
         instructorId: instructor.id,

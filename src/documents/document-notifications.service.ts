@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { isNonAffiliated } from '../instructors/instructor-type';
 import { resolveEmailLanguage } from '../mailer/email-language';
 import { MailerService } from '../mailer/mailer.service';
 import type {
@@ -175,6 +176,7 @@ export class DocumentNotificationsService {
       displayName: instructor.display_name_en,
       documents: templates.map(emailTitle),
       onboardingUrl: this.mailer.portalLink(ONBOARDING_PATH),
+      nonAffiliated: isNonAffiliated(instructor),
     };
   }
 }

@@ -12,7 +12,10 @@ import {
   type BioLang,
   type BioTranslator,
 } from '../bio-translation/bio-translator.interface';
-import type { InstructorType } from '../instructors/instructor-type';
+import {
+  type InstructorType,
+  isNonAffiliated,
+} from '../instructors/instructor-type';
 import { InstructorsService } from '../instructors/instructors.service';
 import type { UpdateInstructorProfileDto } from '../instructors/dto/update-instructor-profile.dto';
 import type { InstructorProfile } from '../instructors/instructors.types';
@@ -156,6 +159,7 @@ export class AdminService {
         vars: {
           ...vars,
           displayName: row.display_name_en,
+          nonAffiliated: isNonAffiliated(row),
         } as EmailTemplateVars[T],
         mode: 'background',
         instructorId: row.id,

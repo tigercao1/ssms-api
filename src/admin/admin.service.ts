@@ -435,28 +435,27 @@ export class AdminService {
     if (current.instructor_type === instructorType) {
       return this.toRecord(current);
     }
-    if (instructorType === 'non_affiliated') {
-      const count = await this.repo.countUpcomingClasses(
-        id,
-        new Date().toISOString(),
-      );
-      if (count > 0) {
-        throw new ConflictException({
-          statusCode: 409,
-          error: 'Conflict',
-          reason: 'upcoming_classes',
-          count,
-          message:
-            'Reassign or cancel their upcoming classes before making them non-affiliated',
-        });
-      }
-    }
 
-    const updated = await this.repo.updateInstructor(id, {
-      instructor_type: instructorType,
-    });
+    const change = await this.repo.changeInstructorType(id, instructorType);
+    if (change.outcome === 'upcoming_classes') {
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        reason: 'upcoming_classes',
+        count: change.count,
+        message:
+          'Reassign or cancel their upcoming classes before making them non-affiliated',
+      });
+    }
+    const updated =
+      change.outcome === 'not_found'
+        ? null
+        : await this.repo.findInstructorById(id);
     if (!updated) {
       throw new NotFoundException('Instructor not found');
+    }
+    if (change.outcome === 'unchanged') {
+      return this.toRecord(updated);
     }
 
     await this.audit.record({

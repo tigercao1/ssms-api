@@ -15,6 +15,7 @@ import {
   type RowPage,
 } from '../database/pagination';
 import { SUPABASE_CLIENT } from '../database/supabase-client.token';
+import type { InstructorType } from '../instructors/instructor-type';
 import {
   AdminInstructorListRow,
   AdminInstructorPatch,
@@ -23,6 +24,7 @@ import {
   AuthEmailUpdate,
   AuthUserRole,
   CreateReferenceInput,
+  InstructorTypeChange,
   ListInstructorsFilter,
   ReferenceJunction,
   ReferencePatch,
@@ -120,10 +122,10 @@ export abstract class AdminRepository {
   abstract listInstructorIdsAtLocation(
     locationKey: string,
   ): Promise<Set<string>>;
-  abstract countUpcomingClasses(
+  abstract changeInstructorType(
     instructorId: string,
-    now: string,
-  ): Promise<number>;
+    instructorType: InstructorType,
+  ): Promise<InstructorTypeChange>;
 }
 
 /** Narrow an arbitrary `app_metadata.role` claim to a known {@link UserRole}. */
@@ -542,21 +544,19 @@ export class SupabaseAdminRepository extends AdminRepository {
     return new Set(rows.map((row) => row.instructor_id));
   }
 
-  async countUpcomingClasses(
+  async changeInstructorType(
     instructorId: string,
-    now: string,
-  ): Promise<number> {
-    const { count, error } = await this.supabase
-      .from('classes')
-      .select('id', { count: 'exact', head: true })
-      .eq('instructor_id', instructorId)
-      .eq('status', 'scheduled')
-      .gt('ends_at', now);
-    if (error) {
+    instructorType: InstructorType,
+  ): Promise<InstructorTypeChange> {
+    const { data, error } = (await this.supabase.rpc('set_instructor_type', {
+      p_instructor_id: instructorId,
+      p_instructor_type: instructorType,
+    })) as DbResult<InstructorTypeChange>;
+    if (error || !data) {
       throw new InternalServerErrorException(
-        `Failed to count upcoming classes: ${error.message}`,
+        `Failed to change instructor type: ${error?.message ?? 'no result'}`,
       );
     }
-    return count ?? 0;
+    return data;
   }
 }

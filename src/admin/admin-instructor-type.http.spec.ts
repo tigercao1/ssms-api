@@ -21,7 +21,11 @@ import { SeasonsService } from '../seasons/seasons.service';
 import { AdminController } from './admin.controller';
 import { AdminRepository } from './admin.repository';
 import { AdminService } from './admin.service';
-import type { AdminInstructorPatch, AdminInstructorRow } from './admin.types';
+import type {
+  AdminInstructorPatch,
+  AdminInstructorRow,
+  InstructorTypeChange,
+} from './admin.types';
 
 const ADMIN_ID = '7d0f8a1e-5b2c-4e3d-9a8b-1c2d3e4f5a6b';
 const INSTRUCTOR_ID = '11111111-1111-4111-8111-111111111111';
@@ -72,11 +76,23 @@ function makeRow(over: Partial<AdminInstructorRow> = {}): AdminInstructorRow {
 async function build(initial: AdminInstructorRow = makeRow()) {
   const rows = new Map<string, AdminInstructorRow>([[initial.id, initial]]);
   const upcoming = new Map<string, number>();
-  const upcomingCalls: [string, string][] = [];
+  const typeCalls: [string, string][] = [];
+  const raced: { change?: InstructorTypeChange } = {};
   const repo = {
-    countUpcomingClasses: (id: string, now: string) => {
-      upcomingCalls.push([id, now]);
-      return Promise.resolve(upcoming.get(id) ?? 0);
+    changeInstructorType: (
+      id: string,
+      instructorType: AdminInstructorRow['instructor_type'],
+    ): Promise<InstructorTypeChange> => {
+      typeCalls.push([id, instructorType]);
+      if (raced.change) return Promise.resolve(raced.change);
+      const row = rows.get(id);
+      if (!row) return Promise.resolve({ outcome: 'not_found' });
+      const count = upcoming.get(id) ?? 0;
+      if (instructorType === 'non_affiliated' && count > 0) {
+        return Promise.resolve({ outcome: 'upcoming_classes', count });
+      }
+      rows.set(id, { ...row, instructor_type: instructorType });
+      return Promise.resolve({ outcome: 'updated' });
     },
     findInstructorById: (id: string) => Promise.resolve(rows.get(id) ?? null),
     updateInstructor: (id: string, patch: AdminInstructorPatch) => {
@@ -130,7 +146,7 @@ async function build(initial: AdminInstructorRow = makeRow()) {
     }),
   );
   await app.listen(0, '127.0.0.1');
-  return { app, rows, audits, upcoming, upcomingCalls, synced };
+  return { app, rows, audits, upcoming, typeCalls, raced, synced };
 }
 
 describe('PATCH /admin/instructors/:id/type', () => {
@@ -176,7 +192,7 @@ describe('PATCH /admin/instructors/:id/type', () => {
       approvalStatus: 'approved',
     });
     expect(ctx.rows.get(INSTRUCTOR_ID)?.instructor_type).toBe('non_affiliated');
-    expect(ctx.upcomingCalls).toEqual([[INSTRUCTOR_ID, expect.any(String)]]);
+    expect(ctx.typeCalls).toEqual([[INSTRUCTOR_ID, 'non_affiliated']]);
     expect(ctx.audits).toEqual([
       {
         action: 'instructor.type_change',
@@ -196,13 +212,12 @@ describe('PATCH /admin/instructors/:id/type', () => {
     ]);
   });
 
-  it('makes a non-affiliated instructor affiliated without checking classes', async () => {
+  it('makes a non-affiliated instructor affiliated', async () => {
     ctx = await build(makeRow({ instructor_type: 'non_affiliated' }));
     const res = await setType('affiliated').expect(200);
 
     expect(res.body).toMatchObject({ instructorType: 'affiliated' });
     expect(ctx.rows.get(INSTRUCTOR_ID)?.instructor_type).toBe('affiliated');
-    expect(ctx.upcomingCalls).toEqual([]);
     expect(ctx.audits.map((a) => a.metadata)).toEqual([
       { from: 'non_affiliated', to: 'affiliated' },
     ]);
@@ -217,7 +232,7 @@ describe('PATCH /admin/instructors/:id/type', () => {
 
       expect(res.body).toMatchObject({ instructorType: type });
       expect(ctx.audits).toEqual([]);
-      expect(ctx.upcomingCalls).toEqual([]);
+      expect(ctx.typeCalls).toEqual([]);
       expect(ctx.synced).toEqual([]);
     },
   );
@@ -235,6 +250,31 @@ describe('PATCH /admin/instructors/:id/type', () => {
     expect(ctx.rows.get(INSTRUCTOR_ID)?.instructor_type).toBe('affiliated');
     expect(ctx.audits).toEqual([]);
     expect(ctx.synced).toEqual([]);
+  });
+
+  it('refuses with 409 upcoming_classes when a class was booked after the profile was read', async () => {
+    ctx = await build();
+    ctx.raced.change = { outcome: 'upcoming_classes', count: 1 };
+    const res = await setType('non_affiliated').expect(409);
+
+    expect(res.body).toMatchObject({ reason: 'upcoming_classes', count: 1 });
+    expect(ctx.audits).toEqual([]);
+  });
+
+  it('returns the record without auditing when another admin already set the type', async () => {
+    ctx = await build();
+    ctx.raced.change = { outcome: 'unchanged' };
+    const res = await setType('non_affiliated').expect(200);
+
+    expect(res.body).toMatchObject({ id: INSTRUCTOR_ID });
+    expect(ctx.audits).toEqual([]);
+  });
+
+  it('returns 404 when the instructor is deleted before the change', async () => {
+    ctx = await build();
+    ctx.raced.change = { outcome: 'not_found' };
+    await setType('non_affiliated').expect(404);
+    expect(ctx.audits).toEqual([]);
   });
 
   it.each([

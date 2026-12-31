@@ -1157,6 +1157,14 @@ describe('booking admin HTTP', () => {
       expect(ctx.repo.classes).toEqual([]);
     });
 
+    it('rejects with 400 when the instructor became non-affiliated during the booking', async () => {
+      ctx.repo.failNext = new DatabaseError('book classes', 'SBNA1', 'raced');
+      const res = await post(booking()).expect(400);
+      expect(err(res).message).toBe(INSTRUCTOR_NOT_BOOKABLE);
+      expect(ctx.repo.classes).toEqual([]);
+      expect(ctx.audit.entries).toEqual([]);
+    });
+
     it.each([
       { customerIds: [] },
       { repeat: { weekly: true, count: 13 } },
@@ -1342,6 +1350,22 @@ describe('booking admin HTTP', () => {
       ['a row that is not an object', { batchId: BATCH, bookings: ['x'] }],
     ])('rejects %s with 400 and books nothing', async (_name, body) => {
       await post(body).expect(400);
+      expect(ctx.repo.classes).toEqual([]);
+    });
+
+    it('fails a row whose instructor became non-affiliated during the booking', async () => {
+      ctx.repo.failNext = new DatabaseError('book batch row', 'SBNA1', 'raced');
+      const res = await post({ batchId: BATCH, bookings: [booking()] }).expect(
+        200,
+      );
+      expect(results(res).results).toEqual([
+        {
+          index: 0,
+          status: 'failed',
+          code: 'INSTRUCTOR_NOT_BOOKABLE',
+          message: INSTRUCTOR_NOT_BOOKABLE,
+        },
+      ]);
       expect(ctx.repo.classes).toEqual([]);
     });
 
@@ -1673,6 +1697,15 @@ describe('booking admin HTTP', () => {
       expect(ctx.repo.classes[0].instructor_id).toBe(AMY_ID);
     });
 
+    it('refuses with 400 when the new instructor became non-affiliated during the move', async () => {
+      withEvent();
+      ctx.repo.failNext = new DatabaseError('move class', 'SBNA1', 'raced');
+      const res = await patch(CLASS_A, { instructorId: BEN_ID }).expect(400);
+      expect(err(res).message).toBe(INSTRUCTOR_NOT_BOOKABLE);
+      expect(ctx.repo.classes[0].instructor_id).toBe(AMY_ID);
+      expect(ctx.google.patchEvent).not.toHaveBeenCalled();
+    });
+
     it('refuses to move an upcoming lesson to an inactive instructor', async () => {
       withEvent();
       ctx.repo.instructors.find((i) => i.id === BEN_ID)!.is_active = false;
@@ -1865,6 +1898,15 @@ describe('booking admin HTTP', () => {
       expect(one(await status(CLASS_A, 'completed').expect(200)).status).toBe(
         'completed',
       );
+    });
+
+    it('refuses with 400 to restore an upcoming lesson of a non-affiliated instructor', async () => {
+      ctx.repo.add({ id: CLASS_A, status: 'cancelled' });
+      ctx.repo.failNext = new DatabaseError('set class status', 'SBNA1', 'x');
+      const res = await status(CLASS_A, 'scheduled').expect(400);
+      expect(err(res).message).toBe(INSTRUCTOR_NOT_BOOKABLE);
+      expect(ctx.repo.classes[0].status).toBe('cancelled');
+      expect(ctx.audit.entries).toEqual([]);
     });
 
     it('validates the status', async () => {

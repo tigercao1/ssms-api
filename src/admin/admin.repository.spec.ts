@@ -178,34 +178,6 @@ describe('SupabaseAdminRepository', () => {
     expect(stub.calls.select?.[0]).toContain('instructor_type');
   });
 
-  it('countUpcomingClasses counts scheduled classes that have not ended', async () => {
-    const stub = makeSupabaseStub({ count: 2 });
-    const repo = await build(stub);
-
-    await expect(
-      repo.countUpcomingClasses('i1', '2026-12-31T15:00:00.000Z'),
-    ).resolves.toBe(2);
-
-    expect(stub.calls.from).toBe('classes');
-    expect(stub.calls.select).toEqual(['id', { count: 'exact', head: true }]);
-    expect(stub.calls.eq).toEqual([
-      ['instructor_id', 'i1'],
-      ['status', 'scheduled'],
-    ]);
-    expect(stub.calls.gt).toEqual([['ends_at', '2026-12-31T15:00:00.000Z']]);
-  });
-
-  it('countUpcomingClasses treats a null count as 0 and surfaces errors as 500', async () => {
-    const empty = await build(makeSupabaseStub({ count: null }));
-    await expect(empty.countUpcomingClasses('i1', 'now')).resolves.toBe(0);
-    const failing = await build(
-      makeSupabaseStub({ error: { message: 'boom' } }),
-    );
-    await expect(
-      failing.countUpcomingClasses('i1', 'now'),
-    ).rejects.toBeInstanceOf(InternalServerErrorException);
-  });
-
   it('listInstructors surfaces Supabase errors as 500', async () => {
     const stub = makeSupabaseStub({ error: { message: 'boom' } });
     const repo = await build(stub);
@@ -869,6 +841,47 @@ describe('SupabaseAdminRepository', () => {
       await expect(repo.revokeSessions('user-9')).rejects.toBeInstanceOf(
         InternalServerErrorException,
       );
+    });
+  });
+
+  describe('changeInstructorType', () => {
+    async function buildWithRpc(result: {
+      data: unknown;
+      error: { message: string } | null;
+    }) {
+      const rpc = jest.fn().mockResolvedValue(result);
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          { provide: AdminRepository, useClass: SupabaseAdminRepository },
+          { provide: SUPABASE_CLIENT, useValue: { rpc } },
+        ],
+      }).compile();
+      return { repo: moduleRef.get(AdminRepository), rpc };
+    }
+
+    it('calls set_instructor_type and returns its outcome', async () => {
+      const { repo, rpc } = await buildWithRpc({
+        data: { outcome: 'upcoming_classes', from: 'affiliated', count: 2 },
+        error: null,
+      });
+
+      await expect(
+        repo.changeInstructorType('i1', 'non_affiliated'),
+      ).resolves.toMatchObject({ outcome: 'upcoming_classes', count: 2 });
+      expect(rpc).toHaveBeenCalledWith('set_instructor_type', {
+        p_instructor_id: 'i1',
+        p_instructor_type: 'non_affiliated',
+      });
+    });
+
+    it.each([
+      ['an error', { data: null, error: { message: 'boom' } }],
+      ['no result', { data: null, error: null }],
+    ])('surfaces %s as 500', async (_label, result) => {
+      const { repo } = await buildWithRpc(result);
+      await expect(
+        repo.changeInstructorType('i1', 'affiliated'),
+      ).rejects.toBeInstanceOf(InternalServerErrorException);
     });
   });
 });

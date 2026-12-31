@@ -118,7 +118,7 @@ export class GoLiveService {
     const [certificationUploads, documents] = await Promise.all([
       this.subjects.listCertificationUploads(instructorId),
       isVisible(snapshot.instructor)
-        ? this.documents.onboardingDocuments(instructorId)
+        ? this.documents.onboardingDocuments(snapshot.instructor)
         : Promise.resolve([]),
     ]);
     const goLive = goLiveSnapshot(snapshot, certificationUploads, documents);
@@ -150,14 +150,20 @@ export class GoLiveService {
   ): Promise<Map<string, InstructorSummary>> {
     const snapshots = await this.repo.loadSnapshots(instructorIds);
     const found = [...snapshots.keys()];
-    const idsWhere = (keep: (snapshot: InstructorSnapshot) => boolean) =>
+    const instructorsWhere = (
+      keep: (snapshot: InstructorSnapshot) => boolean,
+    ) =>
       [...snapshots.values()]
         .filter(keep)
-        .map((snapshot) => snapshot.instructor.id);
+        .map((snapshot) => snapshot.instructor);
+    const idsWhere = (keep: (snapshot: InstructorSnapshot) => boolean) =>
+      instructorsWhere(keep).map((instructor) => instructor.id);
     const [uploads, documents, states] = await Promise.all([
       this.subjects.listCertificationUploadsFor(found),
       this.documents.onboardingDocumentsFor(
-        idsWhere((snapshot) => isApprovedAndActive(snapshot.instructor)),
+        instructorsWhere((snapshot) =>
+          isApprovedAndActive(snapshot.instructor),
+        ),
       ),
       this.repo.getStates(
         idsWhere((snapshot) => isVisible(snapshot.instructor)),

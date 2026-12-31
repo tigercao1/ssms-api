@@ -443,6 +443,8 @@ export class InMemoryDocumentAssignmentsRepository extends DocumentAssignmentsRe
             description_zh: t.description_zh,
             required: t.required,
             status: t.status,
+            assign_to: t.assign_to,
+            assign_group: t.assign_group,
             sort_order: t.sort_order,
             source_language: t.source_language,
             source_key: t.source_key,

@@ -185,6 +185,8 @@ export type AssignmentTemplateRow = Pick<
   | 'description_zh'
   | 'required'
   | 'status'
+  | 'assign_to'
+  | 'assign_group'
   | 'sort_order'
   | 'source_language'
   | 'source_key'

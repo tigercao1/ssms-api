@@ -7,6 +7,7 @@ import type { App } from 'supertest/types';
 import {
   ADMIN_AUTH,
   ADMIN_USER_ID,
+  certificationUploadRow,
   INSTRUCTOR_AUTH,
   INSTRUCTOR_USER_ID,
   InMemoryDocumentAssignmentsRepository,
@@ -57,6 +58,10 @@ import {
   SIGNATURE_NOT_FOUND,
   SIGNATURE_NOT_LINKABLE,
   SignatureLookupsService,
+  STUDENTS_DEACTIVATED,
+  STUDENTS_ONBOARDING_INCOMPLETE,
+  STUDENTS_PENDING,
+  STUDENTS_REJECTED,
 } from './signature-lookups.service';
 
 function customerRow(overrides: Partial<CustomerRow>): CustomerRow {
@@ -80,12 +85,16 @@ describe('form templates and signature lookups', () => {
   let repo: InMemoryFormAdminRepository;
   let customers: InMemoryCustomersRepository;
   let subjects: InMemoryDocumentSubjectsRepository;
+  let assignments: InMemoryDocumentAssignmentsRepository;
+  let lockTemplates: InMemoryDocumentTemplatesRepository;
   let audit: ReturnType<typeof recordingAudit>;
 
   beforeEach(async () => {
     repo = new InMemoryFormAdminRepository();
     customers = new InMemoryCustomersRepository();
     subjects = new InMemoryDocumentSubjectsRepository();
+    lockTemplates = new InMemoryDocumentTemplatesRepository();
+    assignments = new InMemoryDocumentAssignmentsRepository(lockTemplates);
     audit = recordingAudit();
     app = await startDocumentsApp(
       Test.createTestingModule({
@@ -112,9 +121,7 @@ describe('form templates and signature lookups', () => {
           },
           {
             provide: DocumentAssignmentsRepository,
-            useValue: new InMemoryDocumentAssignmentsRepository(
-              new InMemoryDocumentTemplatesRepository(),
-            ),
+            useValue: assignments,
           },
           { provide: AuditService, useValue: audit },
           { provide: ConfigService, useValue: { get: () => undefined } },
@@ -890,8 +897,98 @@ describe('form templates and signature lookups', () => {
         auth_user_id: INSTRUCTOR_USER_ID,
         approval_status: 'pending',
       });
-      await as(INSTRUCTOR_AUTH).get('/me/students/signatures').expect(403);
+      await as(INSTRUCTOR_AUTH).get('/me/students/signatures').expect(403, {
+        message: STUDENTS_PENDING,
+        reason: 'pending_approval',
+      });
       expect(repo.studentCalls).toHaveLength(0);
+    });
+
+    it.each([
+      [{ approval_status: 'rejected' }, STUDENTS_REJECTED, 'rejected'],
+      [{ is_active: false }, STUDENTS_DEACTIVATED, 'deactivated'],
+    ])(
+      'gives a %j caller the insurance lock reason',
+      async (overrides, message, reason) => {
+        subjects.seedInstructor({
+          auth_user_id: INSTRUCTOR_USER_ID,
+          ...overrides,
+        });
+        await as(INSTRUCTOR_AUTH)
+          .get('/me/students/signatures')
+          .expect(403, { message, reason });
+      },
+    );
+
+    describe('until onboarding is complete', () => {
+      const locked = () =>
+        as(INSTRUCTOR_AUTH).get('/me/students/signatures').expect(403, {
+          message: STUDENTS_ONBOARDING_INCOMPLETE,
+          reason: 'onboarding_incomplete',
+        });
+      const card = (instructorId: string, validUntil: string) => {
+        subjects.certifications.set(instructorId, [
+          { org: 'csia', track: 'regular', level: 2 },
+        ]);
+        subjects.uploads.push(
+          certificationUploadRow({
+            instructor_id: instructorId,
+            valid_until: validUntil,
+          }),
+        );
+      };
+
+      it('locks our own instructor with an open required document, and opens once it is done', async () => {
+        fakeDate('2026-11-09T15:00:00.000Z');
+        const me = subjects.seedInstructor({
+          auth_user_id: INSTRUCTOR_USER_ID,
+        });
+        const template = lockTemplates.seed({ season: '2026/27' });
+        const open = assignments.seed({
+          template_id: template.id,
+          subject_id: me.id,
+          season: '2026/27',
+        });
+        await locked();
+        expect(repo.studentCalls).toHaveLength(0);
+        assignments.rows.set(open.id, {
+          ...assignments.rows.get(open.id)!,
+          status: 'completed',
+        });
+        await as(INSTRUCTOR_AUTH).get('/me/students/signatures').expect(200);
+      });
+
+      it('locks our own instructor whose card has expired', async () => {
+        fakeDate('2026-11-09T15:00:00.000Z');
+        const me = subjects.seedInstructor({
+          auth_user_id: INSTRUCTOR_USER_ID,
+        });
+        card(me.id, '2026-11-01');
+        await locked();
+        card(me.id, '2027-04-30');
+        await as(INSTRUCTOR_AUTH).get('/me/students/signatures').expect(200);
+      });
+
+      it('locks a non-affiliated instructor with zero cards', async () => {
+        fakeDate('2026-11-09T15:00:00.000Z');
+        const me = subjects.seedInstructor({
+          auth_user_id: INSTRUCTOR_USER_ID,
+          instructor_type: 'non_affiliated',
+          first_name: 'Nora',
+          last_name: 'Field',
+          date_of_birth: '1990-02-03',
+        });
+        const template = lockTemplates.seed({ season: '2026/27' });
+        assignments.seed({
+          template_id: template.id,
+          subject_id: me.id,
+          season: '2026/27',
+          status: 'completed',
+        });
+        await locked();
+        card(me.id, '2027-04-30');
+        await as(INSTRUCTOR_AUTH).get('/me/students/signatures').expect(200);
+      });
     });
   });
 

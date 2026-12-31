@@ -30,6 +30,7 @@ import {
   EMPLOYMENT_LETTER_DISABLED,
   EMPLOYMENT_LETTER_FLAG,
   EMPLOYMENT_LETTER_NOT_ELIGIBLE,
+  EMPLOYMENT_LETTER_NOT_FOR_NON_AFFILIATED,
   EmploymentLetterService,
   LEGAL_NAME_REQUIRED,
   LETTER_SIGNATURE,
@@ -407,7 +408,7 @@ describe('employment letter (HTTP)', () => {
       ['pending', { approval_status: 'pending' }],
       ['rejected', { approval_status: 'rejected' }],
       ['deactivated', { is_active: false }],
-    ])(
+    ] as const)(
       'refuses a %s instructor ahead of incomplete onboarding',
       async (_label, overrides) => {
         const alice = ctx.subjects.seedInstructor({
@@ -435,6 +436,43 @@ describe('employment letter (HTTP)', () => {
           .expect(403);
         expect(res.body).toMatchObject({
           message: EMPLOYMENT_LETTER_NOT_ELIGIBLE,
+        });
+      },
+    );
+
+    it.each([
+      ['approved and active', {}],
+      ['deactivated', { is_active: false }],
+    ] as const)(
+      'refuses a non-affiliated instructor who is %s with reason non_affiliated',
+      async (_label, overrides) => {
+        const alice = ctx.subjects.seedInstructor({
+          auth_user_id: INSTRUCTOR_USER_ID,
+          first_name: 'Alice',
+          last_name: 'Wang',
+          instructor_type: 'non_affiliated',
+          ...overrides,
+        });
+        ctx.assign(alice.id, 'completed');
+
+        const status = await ctx
+          .http()
+          .get('/me/employment-letter')
+          .set('Authorization', INSTRUCTOR_AUTH)
+          .expect(200);
+        expect(status.body).toEqual({
+          state: 'not_eligible',
+          legalName: null,
+          certifications: [],
+        });
+        const res = await ctx
+          .http()
+          .get('/me/employment-letter/letter.pdf')
+          .set('Authorization', INSTRUCTOR_AUTH)
+          .expect(403);
+        expect(res.body).toMatchObject({
+          message: EMPLOYMENT_LETTER_NOT_FOR_NON_AFFILIATED,
+          reason: 'non_affiliated',
         });
       },
     );

@@ -159,6 +159,12 @@ describe.each([
       forbidNonWhitelisted: true,
     }).map((e) => e.property);
 
+  it('rejects instructorType, which only the admin type endpoint changes', () => {
+    expect(errors({ instructorType: 'non_affiliated' })).toEqual([
+      'instructorType',
+    ]);
+  });
+
   it('accepts a first and last name up to 100 characters', () => {
     expect(
       errors({ firstName: 'Jane', lastName: 'a'.repeat(100) }),

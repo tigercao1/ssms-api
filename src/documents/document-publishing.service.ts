@@ -15,10 +15,13 @@ import {
 import { DocumentSubjectsRepository } from './document-subjects.repository';
 import { DocumentTemplatesRepository } from './document-templates.repository';
 import { DocumentTemplatesService } from './document-templates.service';
-import type {
-  PublishPreview,
-  PublishResult,
-  Template,
+import {
+  DEFAULT_ASSIGN_GROUP,
+  type PublishPreview,
+  type PublishResult,
+  type Template,
+  type TemplateAssignGroup,
+  type TemplateAssignTo,
 } from './documents.types';
 import type { ChangeAudienceDto, PublishTemplateDto } from './dto/template.dto';
 
@@ -36,14 +39,18 @@ export const PUBLISH_INSTRUCTORS_NEED_SELECTED =
 export const AUDIENCE_NEEDS_LIVE =
   "Only a published document's audience can be changed";
 export const AUDIENCE_UNCHANGED = 'This document already has that audience';
+export const ASSIGN_GROUP_NEEDS_ALL =
+  'assignGroup can only be sent when publishing to all instructors';
 export const SEASON_REQUIRED = 'Choose a season; no current season is set up';
 
 /**
  * The template lifecycle: `draft` → `live` (publish) → `retired` (retire),
  * and `retired` → `live` again. Publishing to `all` assigns the template to
- * every approved, active instructor for its season and emails each one who
- * was newly assigned; instructors approved later get it on approval.
- * Publishing to `selected` assigns the listed `instructorIds` the same way.
+ * every approved, active instructor in its `assignGroup` (default
+ * `affiliated`) for its season, archives the open assignments of instructors
+ * outside that group, and emails each one who was newly assigned;
+ * instructors approved later get it on approval. Publishing to `selected`
+ * assigns the listed `instructorIds` the same way.
  */
 @Injectable()
 export class DocumentPublishingService {
@@ -58,12 +65,16 @@ export class DocumentPublishingService {
   ) {}
 
   /** `GET /admin/documents/templates/:id/publish-preview`. */
-  async preview(id: string, season?: string): Promise<PublishPreview> {
+  async preview(
+    id: string,
+    season?: string,
+    group: TemplateAssignGroup = DEFAULT_ASSIGN_GROUP,
+  ): Promise<PublishPreview> {
     await this.templates.load(id);
     const resolved = await this.resolveSeason(season);
     const [approved, pendingCount] = await Promise.all([
-      this.subjects.listActiveApprovedInstructorIds(),
-      this.subjects.countPendingInstructors(),
+      this.subjects.listActiveApprovedInstructorIds(group),
+      this.subjects.countPendingInstructors(group),
     ]);
     const assigned = await this.assignmentRows.findOpenSubjectIds(
       id,
@@ -108,6 +119,7 @@ export class DocumentPublishingService {
     if (dto.instructorIds !== undefined && dto.assignTo !== 'selected') {
       throw new BadRequestException(PUBLISH_INSTRUCTORS_NEED_SELECTED);
     }
+    const group = groupFor(dto);
     if (dto.instructorIds?.length && before.audience !== 'instructor') {
       throw new BadRequestException(TEMPLATE_NOT_ASSIGNABLE);
     }
@@ -118,6 +130,7 @@ export class DocumentPublishingService {
     const row = await this.repo.updateIfStatus(id, ['draft', 'retired'], {
       status: 'live',
       assign_to: dto.assignTo,
+      assign_group: group,
       season,
       published_at: now.toISOString(),
       published_by: actor.userId ?? null,
@@ -126,12 +139,14 @@ export class DocumentPublishingService {
     if (!row) {
       throw new ConflictException(TEMPLATE_ALREADY_LIVE);
     }
+    const archived =
+      dto.assignTo === 'all' ? await this.archiveOutsideGroup(id, actor) : 0;
     const outcome: TemplateAssignmentOutcome =
       dto.assignTo === 'all'
         ? await this.assignments.assignTemplateTo(
             id,
             season,
-            await this.subjects.listActiveApprovedInstructorIds(),
+            await this.subjects.listActiveApprovedInstructorIds(group),
           )
         : await this.assignments.assignTemplateTo(id, season, selected);
     const created = outcome.createdSubjectIds.length;
@@ -143,6 +158,7 @@ export class DocumentPublishingService {
       metadata: {
         from: before.status,
         assignTo: dto.assignTo,
+        ...(dto.assignTo === 'all' ? { assignGroup: group, archived } : {}),
         season,
         created,
         skipped: outcome.skipped,
@@ -170,7 +186,11 @@ export class DocumentPublishingService {
     if (before.status !== 'live') {
       throw new ConflictException(AUDIENCE_NEEDS_LIVE);
     }
-    if (before.assign_to === dto.assignTo) {
+    const group = groupFor(dto);
+    if (
+      before.assign_to === dto.assignTo &&
+      (dto.assignTo === 'selected' || before.assign_group === group)
+    ) {
       throw new ConflictException(AUDIENCE_UNCHANGED);
     }
     if (dto.assignTo === 'all' && before.audience !== 'instructor') {
@@ -179,18 +199,21 @@ export class DocumentPublishingService {
     const season = before.season ?? (await this.resolveSeason());
     const row = await this.repo.updateIfStatus(id, ['live'], {
       assign_to: dto.assignTo,
+      assign_group: group,
       season,
       updated_by: actor.userId ?? null,
     });
     if (!row) {
       throw new ConflictException(AUDIENCE_NEEDS_LIVE);
     }
+    const archived =
+      dto.assignTo === 'all' ? await this.archiveOutsideGroup(id, actor) : 0;
     const outcome: TemplateAssignmentOutcome =
       dto.assignTo === 'all'
         ? await this.assignments.assignTemplateTo(
             id,
             season,
-            await this.subjects.listActiveApprovedInstructorIds(),
+            await this.subjects.listActiveApprovedInstructorIds(group),
           )
         : { createdSubjectIds: [], skipped: 0 };
     const created = outcome.createdSubjectIds.length;
@@ -201,7 +224,9 @@ export class DocumentPublishingService {
       targetId: id,
       metadata: {
         from: before.assign_to,
+        fromGroup: before.assign_to === 'all' ? before.assign_group : null,
         assignTo: dto.assignTo,
+        ...(dto.assignTo === 'all' ? { assignGroup: group, archived } : {}),
         season,
         created,
         skipped: outcome.skipped,
@@ -243,6 +268,30 @@ export class DocumentPublishingService {
     return this.templates.present(row);
   }
 
+  private async archiveOutsideGroup(
+    templateId: string,
+    actor: AuditActor,
+  ): Promise<number> {
+    const archived = await this.assignmentRows.archiveOutsideGroup(templateId);
+    for (const row of archived) {
+      await this.audit.record({
+        action: AUDIT_ACTIONS.documentAssignmentArchive,
+        actor: { ...actor, role: 'admin' },
+        targetType: 'document_assignment',
+        targetId: row.assignmentId,
+        metadata: {
+          templateId,
+          subjectType: 'instructor',
+          subjectId: row.subjectId,
+          season: row.season,
+          previousStatus: row.previousStatus,
+          reason: 'assign_group',
+        },
+      });
+    }
+    return archived.length;
+  }
+
   private async resolveSeason(season?: string): Promise<string> {
     const requested = season?.trim();
     if (requested) {
@@ -254,4 +303,14 @@ export class DocumentPublishingService {
     }
     return current;
   }
+}
+
+function groupFor(dto: {
+  assignTo: TemplateAssignTo;
+  assignGroup?: TemplateAssignGroup;
+}): TemplateAssignGroup {
+  if (dto.assignGroup !== undefined && dto.assignTo !== 'all') {
+    throw new BadRequestException(ASSIGN_GROUP_NEEDS_ALL);
+  }
+  return dto.assignGroup ?? DEFAULT_ASSIGN_GROUP;
 }

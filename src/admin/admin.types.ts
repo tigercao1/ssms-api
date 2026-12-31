@@ -4,6 +4,7 @@
  * presenter types are the camelCase shapes returned by `/admin/*`.
  */
 
+import type { InstructorType } from '../instructors/instructor-type';
 import type { InstructorStage } from '../shopify-sync/instructor-stage';
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
@@ -56,6 +57,7 @@ export interface AdminInstructorRow {
   preferred_language: PreferredLanguage;
   approval_status: ApprovalStatus;
   is_active: boolean;
+  instructor_type: InstructorType;
   inserted_at: string;
   updated_at: string;
 }
@@ -82,6 +84,7 @@ export interface AdminInstructorRecord {
   preferredLanguage: PreferredLanguage;
   approvalStatus: ApprovalStatus;
   isActive: boolean;
+  instructorType: InstructorType;
   insertedAt: string;
   updatedAt: string;
 }
@@ -104,6 +107,7 @@ export interface ListInstructorsFilter {
   q?: string;
   stages?: InstructorStage[];
   onboarding?: OnboardingFilter;
+  instructorType?: InstructorType;
 }
 
 /** Mutable core columns an admin transition can write. */
@@ -112,6 +116,10 @@ export interface AdminInstructorPatch {
   is_active?: boolean;
   display_order?: number | null;
 }
+
+export type InstructorTypeChange =
+  | { outcome: 'not_found' | 'unchanged' | 'updated' }
+  | { outcome: 'upcoming_classes'; count: number };
 
 /**
  * Reference (lookup) tables an admin can append rows to (T6.7). Keyed by the

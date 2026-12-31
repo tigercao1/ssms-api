@@ -157,14 +157,26 @@ describe('SupabaseClassImportsRepository', () => {
   it('loads instructors and calendars as match references', async () => {
     const { repo } = fakeSupabase({
       instructors: [
-        ok([{ id: ID, display_name_en: 'Anna', display_name_zh: null }]),
+        ok([
+          {
+            id: ID,
+            display_name_en: 'Anna',
+            display_name_zh: null,
+            instructor_type: 'non_affiliated',
+          },
+        ]),
       ],
       instructor_calendars: [
         ok([{ instructor_id: ID, calendar_summary: 'Anna' }]),
       ],
     });
     await expect(repo.instructors()).resolves.toEqual([
-      { id: ID, displayNameEn: 'Anna', displayNameZh: null },
+      {
+        id: ID,
+        displayNameEn: 'Anna',
+        displayNameZh: null,
+        instructorType: 'non_affiliated',
+      },
     ]);
     await expect(repo.calendars()).resolves.toEqual([
       { instructorId: ID, summary: 'Anna' },

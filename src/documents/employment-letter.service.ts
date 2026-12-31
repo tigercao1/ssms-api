@@ -7,6 +7,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  isNonAffiliated,
+  NON_AFFILIATED_REASON,
+} from '../instructors/instructor-type';
 import { SeasonsService } from '../seasons/seasons.service';
 import { DocumentSubjectsRepository } from './document-subjects.repository';
 import type { DocumentInstructorRow } from './documents.types';
@@ -32,6 +36,8 @@ export const EMPLOYMENT_LETTER_DISABLED =
   'Letters of engagement are not available yet';
 export const EMPLOYMENT_LETTER_NOT_ELIGIBLE =
   'Letters of engagement are only available to approved, active instructors';
+export const EMPLOYMENT_LETTER_NOT_FOR_NON_AFFILIATED =
+  'Letters of engagement are only for instructors who teach for the school';
 export const LEGAL_NAME_REQUIRED =
   'Add your legal first and last name to your profile to get a letter of engagement';
 export const ONBOARDING_INCOMPLETE =
@@ -68,7 +74,12 @@ export type InstructorEligibility =
       certifications: VerifiedCertification[];
     }
   | {
-      state: 'disabled' | 'not_eligible' | 'onboarding_incomplete';
+      state: 'not_eligible';
+      legalName: null;
+      nonAffiliated: boolean;
+    }
+  | {
+      state: 'disabled' | 'onboarding_incomplete';
       legalName: null;
     };
 
@@ -92,6 +103,19 @@ export function strictLegalName(
   const first = row.first_name?.trim();
   const last = row.last_name?.trim();
   return first && last ? `${first} ${last}` : null;
+}
+
+export function notEligible(
+  nonAffiliated: boolean,
+  nonAffiliatedMessage: string,
+  message: string,
+): ForbiddenException {
+  return nonAffiliated
+    ? new ForbiddenException({
+        message: nonAffiliatedMessage,
+        reason: NON_AFFILIATED_REASON,
+      })
+    : new ForbiddenException(message);
 }
 
 export function certificationsParagraph(
@@ -133,8 +157,11 @@ export class EmploymentLetterService {
       return { state: 'disabled', legalName: null };
     }
     const instructor = await this.findInstructor(authUserId);
+    if (isNonAffiliated(instructor)) {
+      return { state: 'not_eligible', legalName: null, nonAffiliated: true };
+    }
     if (!instructor.is_active || instructor.approval_status !== 'approved') {
-      return { state: 'not_eligible', legalName: null };
+      return { state: 'not_eligible', legalName: null, nonAffiliated: false };
     }
     const today = this.seasons.today();
     const lock = await this.onboarding.onboardingLockFor(instructor, today);
@@ -188,7 +215,11 @@ export class EmploymentLetterService {
       case 'disabled':
         throw new NotFoundException(EMPLOYMENT_LETTER_DISABLED);
       case 'not_eligible':
-        throw new ForbiddenException(EMPLOYMENT_LETTER_NOT_ELIGIBLE);
+        throw notEligible(
+          eligibility.nonAffiliated,
+          EMPLOYMENT_LETTER_NOT_FOR_NON_AFFILIATED,
+          EMPLOYMENT_LETTER_NOT_ELIGIBLE,
+        );
       case 'onboarding_incomplete':
         throw new ForbiddenException(ONBOARDING_INCOMPLETE);
       case 'legal_name_missing':

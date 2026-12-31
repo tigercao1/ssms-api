@@ -60,6 +60,10 @@ interface GreetingVars {
   displayName?: string | null;
 }
 
+interface InstructorTypeVars {
+  nonAffiliated?: boolean;
+}
+
 interface InviteVars extends GreetingVars {
   /** Season label shown in copy, e.g. `2026/27`. */
   season: string;
@@ -74,12 +78,12 @@ export interface EmailDocumentTitle {
   kind?: 'sign' | 'read';
 }
 
-interface DocumentListVars extends GreetingVars {
+interface DocumentListVars extends GreetingVars, InstructorTypeVars {
   documents: EmailDocumentTitle[];
   onboardingUrl: string;
 }
 
-interface CertificationExpiryVars extends GreetingVars {
+interface CertificationExpiryVars extends GreetingVars, InstructorTypeVars {
   org: 'csia' | 'casi';
   track: 'regular' | 'park' | 'carving';
   level: number;
@@ -139,10 +143,10 @@ export interface BookingCustomerUpdatedVars extends BookingEmailVars {
 
 /** Variables each template needs, keyed by template. */
 export interface EmailTemplateVars {
-  approved: GreetingVars & { loginUrl: string };
-  rejected: GreetingVars & { reason?: string | null };
-  deactivated: GreetingVars;
-  reactivated: GreetingVars & { loginUrl: string };
+  approved: GreetingVars & InstructorTypeVars & { loginUrl: string };
+  rejected: GreetingVars & InstructorTypeVars & { reason?: string | null };
+  deactivated: GreetingVars & InstructorTypeVars;
+  reactivated: GreetingVars & InstructorTypeVars & { loginUrl: string };
   'email_changed.old_address': GreetingVars & {
     oldEmail: string;
     newEmail: string;
@@ -174,7 +178,11 @@ export interface EmailTemplateVars {
   'certification.expiring': CertificationExpiryVars;
   'certification.expired': CertificationExpiryVars;
   'certification.rejected': CertificationRejectedVars;
-  'admin.instructor_pending': { instructorEmail: string; reviewUrl: string };
+  'admin.instructor_pending': {
+    instructorEmail: string;
+    reviewUrl: string;
+    instructorType?: 'affiliated' | 'non_affiliated';
+  };
   'documents.assigned': DocumentListVars & {
     /** Sent on admin approval: opens with the approval instead of the plain intro. */
     approved?: boolean;

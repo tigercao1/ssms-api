@@ -646,7 +646,10 @@ describe('document publishing HTTP', () => {
           t.id,
           {
             from: 'selected',
+            fromGroup: null,
             assignTo: 'all',
+            assignGroup: 'affiliated',
+            archived: 0,
             season: SEASON,
             created: 1,
             skipped: 1,
@@ -783,6 +786,280 @@ describe('document publishing HTTP', () => {
         template: { season: SEASON },
       });
       expect([...ctx.assignments.rows.values()][0]?.season).toBe(SEASON);
+    });
+  });
+
+  describe('document groups', () => {
+    beforeEach(async () => {
+      ctx = await build();
+    });
+
+    function people() {
+      const ours = ctx.subjects.seedInstructor({ email: 'ours@example.com' });
+      const ours2 = ctx.subjects.seedInstructor({ email: 'ours2@example.com' });
+      const theirs = ctx.subjects.seedInstructor({
+        email: 'theirs@example.com',
+        instructor_type: 'non_affiliated',
+      });
+      const theirs2 = ctx.subjects.seedInstructor({
+        email: 'theirs2@example.com',
+        instructor_type: 'non_affiliated',
+      });
+      ctx.subjects.seedInstructor({
+        email: 'theirs-pending@example.com',
+        instructor_type: 'non_affiliated',
+        approval_status: 'pending',
+      });
+      ctx.subjects.seedInstructor({
+        email: 'theirs-inactive@example.com',
+        instructor_type: 'non_affiliated',
+        is_active: false,
+      });
+      return { ours, ours2, theirs, theirs2 };
+    }
+    const holders = (templateId: string) =>
+      [...ctx.assignments.rows.values()]
+        .filter((r) => r.template_id === templateId)
+        .map((r) => [
+          ctx.subjects.instructors.get(r.subject_id)!.email,
+          r.status,
+        ])
+        .sort();
+
+    it('publishes to non-affiliated people only, and audits the group', async () => {
+      people();
+      const t = draft();
+      await preview(t.id, SEASON).expect(200, {
+        season: SEASON,
+        approvedCount: 2,
+        pendingCount: 0,
+        alreadyAssignedCount: 0,
+      });
+      await http()
+        .get(`/admin/documents/templates/${t.id}/publish-preview`)
+        .query({ season: SEASON, assignGroup: 'non_affiliated' })
+        .set('Authorization', admin)
+        .expect(200, {
+          season: SEASON,
+          approvedCount: 2,
+          pendingCount: 1,
+          alreadyAssignedCount: 0,
+        });
+      const res = await publish(t.id, {
+        assignTo: 'all',
+        assignGroup: 'non_affiliated',
+        season: SEASON,
+      }).expect(200);
+      expect(res.body).toMatchObject({
+        created: 2,
+        template: {
+          assignTo: 'all',
+          assignGroup: 'non_affiliated',
+          approvedCount: 2,
+          approvedAssignedCount: 2,
+        },
+      });
+      expect(holders(t.id)).toEqual([
+        ['theirs2@example.com', 'assigned'],
+        ['theirs@example.com', 'assigned'],
+      ]);
+      await flushBackground();
+      expect(ctx.mailer.sent.map((m) => m.to).sort()).toEqual([
+        'theirs2@example.com',
+        'theirs@example.com',
+      ]);
+      expect(ctx.audit.entries.at(-1)).toMatchObject({
+        action: 'document_template.publish',
+        metadata: { assignTo: 'all', assignGroup: 'non_affiliated' },
+      });
+    });
+
+    it.each([
+      [undefined, ['ours2@example.com', 'ours@example.com']],
+      [
+        'everyone',
+        [
+          'ours2@example.com',
+          'ours@example.com',
+          'theirs2@example.com',
+          'theirs@example.com',
+        ],
+      ],
+    ])('publishes to group %s', async (assignGroup, expected) => {
+      people();
+      const t = draft();
+      const res = await publish(t.id, {
+        assignTo: 'all',
+        season: SEASON,
+        ...(assignGroup ? { assignGroup } : {}),
+      }).expect(200);
+      expect(res.body).toMatchObject({
+        template: {
+          assignGroup: assignGroup ?? 'affiliated',
+          approvedCount: expected.length,
+        },
+      });
+      expect(holders(t.id).map(([email]) => email)).toEqual(expected);
+    });
+
+    it.each([
+      [{ assignTo: 'selected', assignGroup: 'non_affiliated' }, 400],
+      [{ assignTo: 'all', assignGroup: 'bogus' }, 400],
+      [{ assignTo: 'all', assignGroup: 'all' }, 400],
+    ])('refuses %j', async (body, status) => {
+      const t = draft();
+      await publish(t.id, { ...body, season: SEASON }).expect(status);
+      expect(ctx.templates.rows.get(t.id)?.status).toBe('draft');
+    });
+
+    it('a group-only change archives open assignments outside the new group, keeps completed ones and assigns the people now inside', async () => {
+      const { ours, ours2 } = people();
+      const t = draft({ status: 'live', season: SEASON, assign_to: 'all' });
+      ctx.assignments.seed({
+        template_id: t.id,
+        subject_id: ours.id,
+        season: SEASON,
+      });
+      ctx.assignments.seed({
+        template_id: t.id,
+        subject_id: ours2.id,
+        season: SEASON,
+        status: 'completed',
+        completed_at: '2026-10-01T00:00:00Z',
+      });
+
+      await changeAudience(t.id, { assignTo: 'all' }).expect(409, {
+        statusCode: 409,
+        message: AUDIENCE_UNCHANGED,
+        error: 'Conflict',
+      });
+      const res = await changeAudience(t.id, {
+        assignTo: 'all',
+        assignGroup: 'non_affiliated',
+      }).expect(200);
+      expect(res.body).toMatchObject({
+        created: 2,
+        template: { assignGroup: 'non_affiliated', approvedCount: 2 },
+      });
+      expect(holders(t.id)).toEqual([
+        ['ours2@example.com', 'completed'],
+        ['ours@example.com', 'archived'],
+        ['theirs2@example.com', 'assigned'],
+        ['theirs@example.com', 'assigned'],
+      ]);
+      expect(
+        ctx.audit.entries.map((e) => [e.action, e.metadata?.reason ?? null]),
+      ).toEqual([
+        ['document_assignment.archive', 'assign_group'],
+        ['document_template.audience_change', null],
+      ]);
+      expect(ctx.audit.entries[1].metadata).toMatchObject({
+        fromGroup: 'affiliated',
+        assignGroup: 'non_affiliated',
+        archived: 1,
+      });
+
+      await changeAudience(t.id, {
+        assignTo: 'all',
+        assignGroup: 'everyone',
+      }).expect(200);
+      expect(holders(t.id)).toEqual([
+        ['ours2@example.com', 'completed'],
+        ['ours@example.com', 'archived'],
+        ['ours@example.com', 'assigned'],
+        ['theirs2@example.com', 'assigned'],
+        ['theirs@example.com', 'assigned'],
+      ]);
+    });
+
+    it('refuses assignGroup when changing to selected', async () => {
+      const t = draft({ status: 'live', season: SEASON, assign_to: 'all' });
+      await changeAudience(t.id, {
+        assignTo: 'selected',
+        assignGroup: 'everyone',
+      }).expect(400);
+      expect(ctx.templates.rows.get(t.id)?.assign_to).toBe('all');
+    });
+
+    it('assigning to all active instructors uses the document group', async () => {
+      people();
+      const t = draft({
+        status: 'live',
+        season: SEASON,
+        assign_to: 'all',
+        assign_group: 'non_affiliated',
+      });
+      await http()
+        .post('/admin/documents/assignments')
+        .set('Authorization', admin)
+        .send({ templateId: t.id, season: SEASON, allActiveInstructors: true })
+        .expect(201);
+      expect(holders(t.id).map(([email]) => email)).toEqual([
+        'theirs2@example.com',
+        'theirs@example.com',
+      ]);
+    });
+
+    it('keeps the counts of a selected document over every approved person', async () => {
+      const { ours, theirs } = people();
+      const t = draft({
+        status: 'live',
+        season: SEASON,
+        assign_to: 'selected',
+      });
+      ctx.assignments.seed({
+        template_id: t.id,
+        subject_id: ours.id,
+        season: SEASON,
+      });
+      ctx.assignments.seed({
+        template_id: t.id,
+        subject_id: theirs.id,
+        season: SEASON,
+      });
+      const res = await http()
+        .get('/admin/documents/templates')
+        .set('Authorization', admin)
+        .expect(200);
+      expect(
+        (res.body as { id: string }[]).find((row) => row.id === t.id),
+      ).toMatchObject({ approvedCount: 4, approvedAssignedCount: 2 });
+    });
+
+    it("shows a pending person a preview of their own group's documents", async () => {
+      await ctx.app.close();
+      ctx = await build({ CURRENT_SEASON: SEASON });
+      ctx.subjects.seedInstructor({
+        auth_user_id: INSTRUCTOR_USER_ID,
+        approval_status: 'pending',
+        instructor_type: 'non_affiliated',
+      });
+      const published = {
+        source_key: 'k',
+        status: 'live' as const,
+        assign_to: 'all' as const,
+        season: SEASON,
+      };
+      ctx.templates.seed({ ...published, title_en: 'Ours' });
+      ctx.templates.seed({
+        ...published,
+        title_en: 'Everyone',
+        assign_group: 'everyone',
+      });
+      ctx.templates.seed({
+        ...published,
+        title_en: 'Theirs',
+        assign_group: 'non_affiliated',
+      });
+      const res = await http()
+        .get('/me/documents')
+        .set('Authorization', INSTRUCTOR_AUTH)
+        .expect(200);
+      expect(
+        (res.body as { items: { titleEn?: string }[] }).items
+          .map((item) => item.titleEn)
+          .sort(),
+      ).toEqual(['Everyone', 'Theirs']);
     });
   });
 
@@ -925,6 +1202,7 @@ describe('document publishing HTTP', () => {
         locked: true,
         lockReason: 'pending_approval',
         complete: false,
+        missingBasics: [],
         items: [
           {
             type: 'document',
@@ -979,6 +1257,7 @@ describe('document publishing HTTP', () => {
         locked: true,
         lockReason: 'rejected',
         complete: false,
+        missingBasics: [],
         items: [],
       });
       const row = ctx.assignments.seed({
@@ -1013,6 +1292,7 @@ describe('document publishing HTTP', () => {
           locked: true,
           lockReason: 'deactivated',
           complete: false,
+          missingBasics: [],
           items: [],
         });
         const row = ctx.assignments.seed({
@@ -1046,6 +1326,7 @@ describe('document publishing HTTP', () => {
         locked: true,
         lockReason: 'pending_approval',
         complete: false,
+        missingBasics: [],
         items: [],
       });
       ctx.templates.seed({

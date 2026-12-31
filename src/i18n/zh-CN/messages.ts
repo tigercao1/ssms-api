@@ -399,10 +399,117 @@ export const zhCN: MessageCatalog = {
         preheader: '有一份新的教练资料等待您审核。',
         heading: '有新教练注册',
         paragraphs: [
-          '{instructorEmail} 刚刚首次登录教练平台，新的教练资料正在等待审核。',
+          '{instructorEmail} 刚刚首次登录教练平台，新的教练资料正在等待审核。类型：{instructorType}。',
         ],
         button: '查看资料',
         finePrint: '您收到这封邮件，是因为您是 SSnow 的管理员。',
+      },
+      instructorTypes: {
+        affiliated: '在本校教课',
+        non_affiliated: '非本校教练（不在本校教课）',
+      },
+    },
+    nonAffiliated: {
+      approved: {
+        subject: '您在 SSnow 的资料已通过审核',
+        preheader: '您的资料已通过审核。',
+        heading: '资料审核已通过',
+        paragraphs: [
+          '我们已经审核了您的资料，并已通过。',
+          '请登录平台完成入职资料，并保持会员卡信息最新。资料完成后即可使用课程保险。',
+        ],
+        button: '登录',
+        finePrint: '您收到这封邮件，是因为您在 SSnow 有个人资料。',
+      },
+      rejected: {
+        subject: '关于您的资料',
+        preheader: '关于您在 SSnow 的资料。',
+        heading: '关于您的资料',
+        paragraphs: [
+          '感谢您在 SSnow 注册。',
+          '经过审核，我们暂时无法通过您的资料。',
+        ],
+        reasonLabel: '团队备注：',
+        closing:
+          '如有疑问，或想补充更多信息，直接回复这封邮件就好，我们很乐意和您聊聊。',
+        finePrint: '您收到这封邮件，是因为您在 SSnow 注册了账户。',
+      },
+      deactivated: {
+        subject: '您的资料已停用',
+        preheader: '您在 SSnow 的资料已停用。',
+        heading: '资料已停用',
+        paragraphs: [
+          '您的资料已设为停用，平台上的课程保险以及学员和免责声明将无法使用。',
+          '如果您认为这是误操作，或希望重新启用，直接回复这封邮件告诉我们即可。',
+        ],
+        finePrint: '您收到这封邮件，是因为您在 SSnow 有个人资料。',
+      },
+      reactivated: {
+        subject: '您的资料已重新启用',
+        preheader: '您在 SSnow 的资料已重新启用。',
+        heading: '欢迎回来',
+        paragraphs: [
+          '好消息！您的资料已重新启用。',
+          '不妨现在登录看看，确认个人信息和会员卡都是最新的。',
+        ],
+        button: '登录',
+        finePrint: '您收到这封邮件，是因为您在 SSnow 有个人资料。',
+      },
+      documentsAssigned: {
+        subject: '请完成您的资料',
+        preheader: '请查看并完成您的资料。',
+        heading: '您的资料',
+        paragraphs: [
+          '请在平台阅读并完成以下资料：',
+          '只需几分钟，用手机也可以完成。',
+        ],
+        button: '查看我的资料',
+        finePrint: '您收到这封邮件，是因为您在 SSnow 有个人资料。',
+      },
+      documentsAssignedOnApproval: {
+        subject: '审核已通过：请完成资料',
+        preheader: '您在 SSnow 的资料已审核通过。',
+        heading: '审核已通过',
+        paragraphs: [
+          '您的资料已审核通过。使用课程保险前，请完成以下资料：',
+          '只需几分钟，用手机也可以完成。',
+        ],
+        button: '开始入职',
+        finePrint: '您收到这封邮件，是因为您在 SSnow 有个人资料。',
+      },
+      documentsReminder: {
+        subject: '提醒：您还有资料待完成',
+        preheader: '您还有资料尚未完成。',
+        heading: '还有资料待完成',
+        paragraphs: [
+          '温馨提醒：以下资料还在平台等您完成：',
+          '完成后即可使用课程保险。',
+        ],
+        button: '查看我的资料',
+        finePrint:
+          '您收到这封邮件，是因为您在 SSnow 有个人资料。我们每周最多发送一次提醒。',
+      },
+      certificationExpiring: {
+        subject: '您用于 {certification} 的会员卡将于 {validUntil} 到期',
+        preheader: '请上传续费后的会员卡，以便继续使用课程保险。',
+        heading: '您的会员资格即将到期',
+        paragraphs: [
+          '您资料中用于 {certification} 的会员卡有效期至 {validUntil}。',
+          '续费会员后，请在平台上传新雪季的会员卡，以便继续使用课程保险。会员卡上应显示您的姓名、会员编号和新的到期日期。',
+        ],
+        button: '上传续费后的会员卡',
+        finePrint: '如果您已经上传了续费后的会员卡，请忽略这封邮件。',
+      },
+      certificationExpired: {
+        subject: '您用于 {certification} 的会员卡已过期',
+        preheader: '请上传本雪季的会员卡，以便重新使用课程保险。',
+        heading: '您的会员卡已过期',
+        paragraphs: [
+          '您资料中用于 {certification} 的会员卡有效期至 {validUntil}，现已过期。',
+          '请续费会员，并在平台上传本雪季的会员卡。会员卡上应显示您的姓名、会员编号和新的到期日期。',
+        ],
+        button: '上传会员卡',
+        finePrint: '如果您已经上传了续费后的会员卡，请忽略这封邮件。',
       },
     },
     documents: {

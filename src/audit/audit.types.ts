@@ -13,6 +13,7 @@ export const AUDIT_ACTIONS = {
   instructorActivate: 'instructor.activate',
   instructorDeactivate: 'instructor.deactivate',
   instructorDisplayOrderUpdate: 'instructor.display_order_update',
+  instructorTypeChange: 'instructor.type_change',
   instructorEmailChange: 'instructor.email_change',
   instructorExport: 'instructor.export',
   instructorsBulkUpdate: 'admin.instructors.bulk_update',

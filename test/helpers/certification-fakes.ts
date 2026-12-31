@@ -139,6 +139,7 @@ export class InMemoryCertificationUploadsRepository extends CertificationUploads
                   preferred_language: this.languages.get(instructor.id) ?? 'en',
                   is_active: instructor.is_active,
                   approval_status: instructor.approval_status,
+                  instructor_type: instructor.instructor_type,
                 }
               : null,
           };

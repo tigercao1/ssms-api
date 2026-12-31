@@ -156,4 +156,114 @@ describe('instructor stage', () => {
     );
     expect(await ctx.goLive.service.stages([], TODAY)).toEqual(new Map());
   });
+
+  describe('non-affiliated', () => {
+    const basics = {
+      instructor_type: 'non_affiliated' as const,
+      first_name: 'Nora',
+      last_name: 'Field',
+      date_of_birth: '1990-02-03',
+    };
+    const signedDocument = (ctx: ReturnType<typeof setup>, id: string) => {
+      const template = ctx.goLive.templates.seed({ status: 'live' });
+      ctx.goLive.assignments.seed({
+        template_id: template.id,
+        subject_id: id,
+        status: 'completed',
+      });
+    };
+
+    it('gives the review stages without any profile requirement, and null once complete', async () => {
+      const ctx = setup();
+      const pending = ctx.add({
+        instructor: { ...basics, approval_status: 'pending' },
+      });
+      const rejected = ctx.add({
+        instructor: { ...basics, approval_status: 'rejected' },
+      });
+      const deactivated = ctx.add({
+        instructor: { ...basics, is_active: false },
+      });
+      const noDocument = ctx.add({ instructor: basics });
+      ctx.verified(noDocument);
+      const inReview = ctx.add({
+        instructor: { ...basics, bio_en: null, profile_photo_url: null },
+      });
+      ctx.pendingUpload(inReview);
+      signedDocument(ctx, inReview);
+      const complete = ctx.add({
+        instructor: { ...basics, bio_en: null, profile_photo_url: null },
+      });
+      ctx.verified(complete);
+      signedDocument(ctx, complete);
+      const publishedBefore = ctx.add({ instructor: basics });
+      ctx.verified(publishedBefore);
+      signedDocument(ctx, publishedBefore);
+      await ctx.publish(publishedBefore, 'active');
+
+      const ids = [
+        pending,
+        rejected,
+        deactivated,
+        noDocument,
+        inReview,
+        complete,
+        publishedBefore,
+      ];
+      const summaries = await ctx.goLive.service.summaries(ids, TODAY);
+      expect(ids.map((id) => summaries.get(id)?.stage)).toEqual([
+        'pending',
+        'rejected',
+        'deactivated',
+        'onboarding',
+        'in_review',
+        null,
+        null,
+      ]);
+      expect(await ctx.goLive.service.stages(ids, TODAY)).toEqual(
+        new Map<string, InstructorStage>([
+          [pending, 'pending'],
+          [rejected, 'rejected'],
+          [deactivated, 'deactivated'],
+          [noDocument, 'onboarding'],
+          [inReview, 'in_review'],
+        ]),
+      );
+      const status = await ctx.goLive.service.status(publishedBefore, TODAY);
+      expect(status).toMatchObject({
+        live: false,
+        ready: false,
+        liveUrl: null,
+      });
+    });
+
+    it('counts the basics and a required document in the onboarding summary', async () => {
+      const ctx = setup();
+      const complete = ctx.add({ instructor: basics });
+      ctx.verified(complete);
+      signedDocument(ctx, complete);
+      const noBirthDate = ctx.add({
+        instructor: { ...basics, date_of_birth: null },
+      });
+      ctx.verified(noBirthDate);
+      signedDocument(ctx, noBirthDate);
+      const noCards = ctx.add({ instructor: basics, certifications: [] });
+      signedDocument(ctx, noCards);
+      const noDocument = ctx.add({ instructor: basics });
+      ctx.verified(noDocument);
+      const openDocument = ctx.add({ instructor: basics });
+      ctx.verified(openDocument);
+      ctx.outstandingDocument(openDocument);
+
+      const ids = [complete, noBirthDate, noCards, noDocument, openDocument];
+      const summaries = await ctx.goLive.service.summaries(ids, TODAY);
+      expect(ids.map((id) => summaries.get(id)?.onboardingComplete)).toEqual([
+        true,
+        false,
+        false,
+        false,
+        false,
+      ]);
+    });
+  });
 });

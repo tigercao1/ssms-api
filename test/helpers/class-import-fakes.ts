@@ -98,8 +98,18 @@ export class InMemoryClassImportsRepository extends ClassImportsRepository {
   rows: ImportRowRecord[] = [];
   map: EventMapRecord[] = [];
   instructorRefs: InstructorRef[] = [
-    { id: ANNA_ID, displayNameEn: 'Anna Example', displayNameZh: '安娜' },
-    { id: BEN_ID, displayNameEn: 'Ben Sample', displayNameZh: null },
+    {
+      id: ANNA_ID,
+      displayNameEn: 'Anna Example',
+      displayNameZh: '安娜',
+      instructorType: 'affiliated',
+    },
+    {
+      id: BEN_ID,
+      displayNameEn: 'Ben Sample',
+      displayNameZh: null,
+      instructorType: 'affiliated',
+    },
   ];
   calendarRefs: CalendarRef[] = [];
   lessonTypeIds = [PRIVATE_2H_ID, GROUP_2H_ID];

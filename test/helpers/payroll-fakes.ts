@@ -141,6 +141,10 @@ export class InMemoryPayrollRepository extends PayrollRepository {
       id: instructorId,
       approval_status: approvalStatus,
       is_active: isActive,
+      first_name: null,
+      last_name: null,
+      date_of_birth: null,
+      instructor_type: 'affiliated',
     });
   }
 

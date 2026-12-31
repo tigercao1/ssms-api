@@ -21,9 +21,24 @@ const LT = 'd0000000-0000-4000-8000-000000000004';
 
 const ctx = (overrides: Partial<MatchContext> = {}): MatchContext => ({
   instructors: [
-    { id: A, displayNameEn: 'Anna-Marie Lee', displayNameZh: '李安娜' },
-    { id: B, displayNameEn: 'Sam', displayNameZh: null },
-    { id: C, displayNameEn: 'S.A.M.', displayNameZh: null },
+    {
+      id: A,
+      displayNameEn: 'Anna-Marie Lee',
+      displayNameZh: '李安娜',
+      instructorType: 'affiliated',
+    },
+    {
+      id: B,
+      displayNameEn: 'Sam',
+      displayNameZh: null,
+      instructorType: 'affiliated',
+    },
+    {
+      id: C,
+      displayNameEn: 'S.A.M.',
+      displayNameZh: null,
+      instructorType: 'affiliated',
+    },
   ],
   calendars: [],
   eventMap: new Map([['Private Lesson 2h', LT]]),

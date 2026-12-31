@@ -16,6 +16,7 @@ import {
   ReferenceRow,
   TrainerStatusRow,
 } from './instructors.types';
+import type { InstructorType } from './instructor-type';
 import type { SignupNames } from './signup-names';
 import { UpdateInstructorProfileDto } from './dto/update-instructor-profile.dto';
 import { UpdateOwnInstructorProfileDto } from './dto/update-own-instructor-profile.dto';
@@ -52,6 +53,7 @@ function makeRow(overrides: Partial<InstructorRow> = {}): InstructorRow {
     preferred_language: 'en',
     approval_status: 'pending',
     is_active: true,
+    instructor_type: 'affiliated',
     inserted_at: '2024-01-01T00:00:00Z',
     updated_at: '2024-01-01T00:00:00Z',
     ...overrides,
@@ -83,12 +85,14 @@ class FakeRepo extends InstructorsRepository {
     authUserId: string,
     email: string,
     names: SignupNames,
+    instructorType: InstructorType,
   ): Promise<InstructorRow | null> {
     this.insertCalls += 1;
     const row = makeRow({
       id: `inst-${this.rows.length + 1}`,
       auth_user_id: authUserId,
       email,
+      instructor_type: instructorType,
       first_name: names.firstName,
       last_name: names.lastName,
       display_name_en: names.displayNameEn ?? '',
@@ -254,6 +258,61 @@ describe('InstructorsService', () => {
       expect(profile.displayNameEn).toBe('');
     });
 
+    it('creates a non-affiliated instructor from the sign-up choice', async () => {
+      const profile = await service.getOrCreateForUser('auth-1', 'a@b.com', {
+        instructor_type: 'non_affiliated',
+      });
+      expect(profile.instructorType).toBe('non_affiliated');
+      expect(repo.rows[0].instructor_type).toBe('non_affiliated');
+    });
+
+    it('states the type in the admin email about the new pending row', async () => {
+      repo.admins = [
+        {
+          authUserId: 'admin-1',
+          email: 'boss@example.com',
+          preferredLanguage: 'en',
+        },
+      ];
+      await service.getOrCreateForUser('auth-1', 'a@b.com', {
+        instructor_type: 'non_affiliated',
+      });
+      await flush();
+      expect(mailer.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          template: 'admin.instructor_pending',
+          vars: expect.objectContaining({
+            instructorType: 'non_affiliated',
+          }) as unknown,
+        }),
+      );
+    });
+
+    it.each([
+      ['missing', undefined],
+      ['affiliated', 'affiliated'],
+      ['unknown', 'teacher'],
+      ['differently cased', 'NON_AFFILIATED'],
+      ['not a string', ['non_affiliated']],
+    ])(
+      'creates an affiliated instructor when the sign-up type is %s',
+      async (_label, value) => {
+        const profile = await service.getOrCreateForUser('auth-1', 'a@b.com', {
+          instructor_type: value,
+        });
+        expect(profile.instructorType).toBe('affiliated');
+      },
+    );
+
+    it('does not change the type of an existing row from new sign-up metadata', async () => {
+      repo.rows.push(makeRow({ auth_user_id: 'auth-1' }));
+      const profile = await service.getOrCreateForUser('auth-1', 'a@b.com', {
+        instructor_type: 'non_affiliated',
+      });
+      expect(repo.insertCalls).toBe(0);
+      expect(profile.instructorType).toBe('affiliated');
+    });
+
     it('does not alter an existing row from new sign-up metadata', async () => {
       repo.rows.push(
         makeRow({
@@ -315,7 +374,11 @@ describe('InstructorsService', () => {
         template: 'admin.instructor_pending',
         to: 'boss@example.com',
         language: 'en',
-        vars: { instructorEmail: 'new@b.com', reviewUrl },
+        vars: {
+          instructorEmail: 'new@b.com',
+          reviewUrl,
+          instructorType: 'affiliated',
+        },
         mode: 'background',
         authUserId: 'admin-1',
         metadata: { pendingInstructorId: profile.id },

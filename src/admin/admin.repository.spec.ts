@@ -22,12 +22,13 @@ function makeSupabaseStub(result: {
     from?: string;
     select?: unknown[];
     eq: unknown[][];
+    gt: unknown[][];
     or: unknown[][];
     order: unknown[][];
     update?: unknown;
     insert?: unknown;
     delete?: boolean;
-  } = { eq: [], or: [], order: [] };
+  } = { eq: [], gt: [], or: [], order: [] };
 
   const resolved = {
     data: result.data ?? null,
@@ -42,6 +43,10 @@ function makeSupabaseStub(result: {
   });
   builder.eq = jest.fn((...a: unknown[]) => {
     calls.eq.push(a);
+    return builder;
+  });
+  builder.gt = jest.fn((...a: unknown[]) => {
+    calls.gt.push(a);
     return builder;
   });
   builder.or = jest.fn((...a: unknown[]) => {
@@ -158,6 +163,19 @@ describe('SupabaseAdminRepository', () => {
       ['approval_status', 'pending'],
       ['is_active', false],
     ]);
+  });
+
+  it('listInstructors narrows by instructor type', async () => {
+    const stub = makeSupabaseStub({ data: [] });
+    const repo = await build(stub);
+
+    await repo.listInstructors(
+      { instructorType: 'non_affiliated' },
+      FIRST_PAGE,
+    );
+
+    expect(stub.calls.eq).toEqual([['instructor_type', 'non_affiliated']]);
+    expect(stub.calls.select?.[0]).toContain('instructor_type');
   });
 
   it('listInstructors surfaces Supabase errors as 500', async () => {
@@ -823,6 +841,47 @@ describe('SupabaseAdminRepository', () => {
       await expect(repo.revokeSessions('user-9')).rejects.toBeInstanceOf(
         InternalServerErrorException,
       );
+    });
+  });
+
+  describe('changeInstructorType', () => {
+    async function buildWithRpc(result: {
+      data: unknown;
+      error: { message: string } | null;
+    }) {
+      const rpc = jest.fn().mockResolvedValue(result);
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          { provide: AdminRepository, useClass: SupabaseAdminRepository },
+          { provide: SUPABASE_CLIENT, useValue: { rpc } },
+        ],
+      }).compile();
+      return { repo: moduleRef.get(AdminRepository), rpc };
+    }
+
+    it('calls set_instructor_type and returns its outcome', async () => {
+      const { repo, rpc } = await buildWithRpc({
+        data: { outcome: 'upcoming_classes', from: 'affiliated', count: 2 },
+        error: null,
+      });
+
+      await expect(
+        repo.changeInstructorType('i1', 'non_affiliated'),
+      ).resolves.toMatchObject({ outcome: 'upcoming_classes', count: 2 });
+      expect(rpc).toHaveBeenCalledWith('set_instructor_type', {
+        p_instructor_id: 'i1',
+        p_instructor_type: 'non_affiliated',
+      });
+    });
+
+    it.each([
+      ['an error', { data: null, error: { message: 'boom' } }],
+      ['no result', { data: null, error: null }],
+    ])('surfaces %s as 500', async (_label, result) => {
+      const { repo } = await buildWithRpc(result);
+      await expect(
+        repo.changeInstructorType('i1', 'affiliated'),
+      ).rejects.toBeInstanceOf(InternalServerErrorException);
     });
   });
 });

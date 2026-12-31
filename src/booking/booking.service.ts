@@ -11,6 +11,7 @@ import { AuditService } from '../audit/audit.service';
 import { AUDIT_ACTIONS, type AuditActor } from '../audit/audit.types';
 import { DatabaseError, PG_FOREIGN_KEY_VIOLATION } from '../database/db-result';
 import { GoogleApiError } from '../google/google.errors';
+import { isNonAffiliated } from '../instructors/instructor-type';
 import type { FreeBusyResult } from '../google/google.types';
 import type { ClassRow } from '../lessons/classes.repository';
 import { type Interval, overlapsAny } from './availability.service';
@@ -70,6 +71,7 @@ export const GOOGLE_WRITE_FAILED = 'Google Calendar request failed';
 export const START_NOT_ALIGNED = 'START_NOT_ALIGNED';
 export const START_NOT_ALIGNED_MESSAGE = `Lessons must start on a ${BOOKING_START_STEP_MINUTES}-minute boundary`;
 export const BOOKING_CONFLICT_CODE = 'SB409';
+export const NON_AFFILIATED_CLASS_CODE = 'SBNA1';
 export const PG_NO_DATA_FOUND = 'P0002';
 
 const MINUTE_MS = 60_000;
@@ -223,7 +225,7 @@ export class BookingService {
     if (dto.locationId && !location) {
       throw new BadRequestException(LOCATION_NOT_FOUND);
     }
-    if (!past && !isBookable(instructor)) {
+    if (isNonAffiliated(instructor) || (!past && !isBookable(instructor))) {
       throw new BadRequestException(INSTRUCTOR_NOT_BOOKABLE);
     }
     const occurrences = weekly(
@@ -328,9 +330,9 @@ export class BookingService {
         throw new BadRequestException(LESSON_TYPE_NOT_FOUND);
       }
     }
-    if (instructorChanged) {
-      await this.findInstructor(instructorId);
-    }
+    const newInstructor = instructorChanged
+      ? await this.findInstructor(instructorId)
+      : null;
     const customers = dto.customerIds
       ? await this.findCustomers(dto.customerIds)
       : null;
@@ -339,6 +341,13 @@ export class BookingService {
       end: new Date(current.ends_at),
     };
     const start = dto.startsAt ? new Date(dto.startsAt) : previous.start;
+    if (
+      newInstructor &&
+      (isNonAffiliated(newInstructor) ||
+        (start.getTime() >= this.clock.now() && !isBookable(newInstructor)))
+    ) {
+      throw new BadRequestException(INSTRUCTOR_NOT_BOOKABLE);
+    }
     const durationMs = lessonType
       ? lessonType.duration_min * MINUTE_MS
       : previous.end.getTime() - previous.start.getTime();
@@ -739,6 +748,8 @@ function databaseHttp(err: unknown): unknown {
   switch (err.code) {
     case BOOKING_CONFLICT_CODE:
       return busy([]);
+    case NON_AFFILIATED_CLASS_CODE:
+      return new BadRequestException(INSTRUCTOR_NOT_BOOKABLE);
     case PG_NO_DATA_FOUND:
       return new ConflictException(CLASS_CANCELLED);
     case PG_FOREIGN_KEY_VIOLATION:

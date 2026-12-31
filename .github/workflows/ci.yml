@@ -135,6 +135,9 @@ jobs:
       - name: Customer waiver signature checks
         run: psql -v ON_ERROR_STOP=1 -f supabase/ci/customer_waiver_signatures_checks.sql
 
+      - name: Instructor waiver link checks
+        run: psql -v ON_ERROR_STOP=1 -f supabase/ci/instructor_waiver_links_checks.sql
+
       - name: Customer email link checks
         run: psql -v ON_ERROR_STOP=1 -f supabase/ci/customer_email_link_checks.sql
 
@@ -188,6 +191,15 @@ jobs:
 
       - name: Bug report checks
         run: psql -v ON_ERROR_STOP=1 -f supabase/ci/bug_reports_checks.sql
+
+      - name: Instructor type checks
+        run: psql -v ON_ERROR_STOP=1 -f supabase/ci/instructor_type_checks.sql
+
+      - name: Document group checks
+        run: psql -v ON_ERROR_STOP=1 -f supabase/ci/document_groups_checks.sql
+
+      - name: Non-affiliated class lock checks
+        run: psql -v ON_ERROR_STOP=1 -f supabase/ci/non_affiliated_class_lock_checks.sql
 
       # Mirrors what the post-merge job does to dev and prod: the base branch's
       # migrations are already applied, and only this PR's new files run.

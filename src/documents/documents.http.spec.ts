@@ -38,7 +38,11 @@ import { DocumentSigningService } from './document-signing.service';
 import { DocumentSubjectsRepository } from './document-subjects.repository';
 import { DocumentTemplatesRepository } from './document-templates.repository';
 import { DocumentTemplatesService } from './document-templates.service';
-import type { TemplateFieldRow } from './documents.types';
+import type {
+  CertificationUploadRow,
+  DocumentInstructorRow,
+  TemplateFieldRow,
+} from './documents.types';
 import { MeDocumentsController } from './me-documents.controller';
 import { MeDocumentsService } from './me-documents.service';
 import { PdfWorkQueue } from './pdf-work-queue';
@@ -1483,6 +1487,174 @@ describe('documents HTTP', () => {
       },
     );
 
+    describe('non-affiliated basics', () => {
+      const nonAffiliated = async (
+        overrides: Partial<DocumentInstructorRow> = {},
+      ) => {
+        const { me } = await setup();
+        const row = {
+          ...me,
+          instructor_type: 'non_affiliated' as const,
+          first_name: 'Nora',
+          last_name: 'Field',
+          date_of_birth: '1990-02-03',
+          ...overrides,
+        };
+        ctx.subjects.instructors.set(me.id, row);
+        return row;
+      };
+      const certify = (
+        instructorId: string,
+        upload: Partial<CertificationUploadRow> = {},
+      ) => {
+        ctx.subjects.certifications.set(instructorId, [
+          { org: 'csia', track: 'regular', level: 2 },
+        ]);
+        ctx.subjects.uploads.push(
+          certificationUploadRow({ instructor_id: instructorId, ...upload }),
+        );
+      };
+
+      const signRequired = (instructorId: string) => {
+        const template = ctx.templates.seed({
+          title_en: 'Waiver',
+          source_key: 'k',
+        });
+        ctx.assignments.seed({
+          template_id: template.id,
+          subject_id: instructorId,
+          status: 'completed',
+        });
+      };
+
+      it('is complete with a legal name, date of birth, one approved card and a signed required document', async () => {
+        const me = await nonAffiliated();
+        certify(me.id);
+        signRequired(me.id);
+        await expect(get().expect(200)).resolves.toMatchObject({
+          body: { complete: true, missingBasics: [] },
+        });
+      });
+
+      it('is not complete with zero cards', async () => {
+        const me = await nonAffiliated();
+        signRequired(me.id);
+        await expect(get().expect(200)).resolves.toMatchObject({
+          body: { complete: false, missingBasics: ['membershipCard'] },
+        });
+      });
+
+      it('stays locked while no required document is assigned for the season', async () => {
+        const me = await nonAffiliated();
+        certify(me.id);
+        await expect(get().expect(200)).resolves.toMatchObject({
+          body: { complete: false, missingBasics: ['documents'] },
+        });
+      });
+
+      it.each([
+        ['expired', { valid_until: addDays(today, -1) }],
+        ['rejected', { review_status: 'rejected' as const }],
+        ['awaiting review', { review_status: 'pending' as const }],
+      ])(
+        'is not complete with a card that is %s, shown on the card item',
+        async (_label, upload) => {
+          const me = await nonAffiliated();
+          certify(me.id, upload);
+          signRequired(me.id);
+          await expect(get().expect(200)).resolves.toMatchObject({
+            body: { complete: false, missingBasics: [] },
+          });
+        },
+      );
+
+      it('is not complete while a second card is pending', async () => {
+        const me = await nonAffiliated();
+        ctx.subjects.certifications.set(me.id, [
+          { org: 'csia', track: 'regular', level: 2 },
+          { org: 'casi', track: 'regular', level: 1 },
+        ]);
+        ctx.subjects.uploads.push(
+          certificationUploadRow({ instructor_id: me.id }),
+          certificationUploadRow({
+            instructor_id: me.id,
+            org: 'casi',
+            review_status: 'pending',
+          }),
+        );
+        signRequired(me.id);
+        await expect(get().expect(200)).resolves.toMatchObject({
+          body: { complete: false, missingBasics: [] },
+        });
+      });
+
+      it('lists a missing legal name and date of birth', async () => {
+        const me = await nonAffiliated({
+          first_name: 'Nora',
+          last_name: '  ',
+          date_of_birth: null,
+        });
+        certify(me.id);
+        signRequired(me.id);
+        await expect(get().expect(200)).resolves.toMatchObject({
+          body: {
+            complete: false,
+            missingBasics: ['legalName', 'dateOfBirth'],
+          },
+        });
+      });
+
+      it.each([
+        ['a zero-width space', { first_name: '\u200b' }],
+        ['a Hangul filler', { last_name: '\u3164' }],
+        ['invisible characters around spaces', { last_name: ' \u200d\ufeff ' }],
+      ])(
+        'counts a legal name made only of %s as missing',
+        async (_label, name) => {
+          const me = await nonAffiliated(name);
+          certify(me.id);
+          signRequired(me.id);
+          await expect(get().expect(200)).resolves.toMatchObject({
+            body: { complete: false, missingBasics: ['legalName'] },
+          });
+        },
+      );
+
+      it.each([
+        ['Chinese', { first_name: '小明', last_name: '李' }],
+        ['accented', { first_name: 'Zoë', last_name: 'Gagné-Côté' }],
+        [
+          'decomposed accents',
+          { first_name: 'Rene\u0301', last_name: 'Lo\u0308we' },
+        ],
+      ])('accepts a %s legal name', async (_label, name) => {
+        const me = await nonAffiliated(name);
+        certify(me.id);
+        signRequired(me.id);
+        await expect(get().expect(200)).resolves.toMatchObject({
+          body: { complete: true, missingBasics: [] },
+        });
+      });
+
+      it('reports the basics but not documents while pending approval', async () => {
+        await nonAffiliated({ approval_status: 'pending', first_name: null });
+        await expect(get().expect(200)).resolves.toMatchObject({
+          body: {
+            locked: true,
+            complete: false,
+            missingBasics: ['legalName', 'membershipCard'],
+          },
+        });
+      });
+
+      it('keeps the basics empty for an affiliated instructor with zero cards', async () => {
+        await setup();
+        await expect(get().expect(200)).resolves.toMatchObject({
+          body: { complete: true, missingBasics: [] },
+        });
+      });
+    });
+
     it('uses CURRENT_SEASON when set', async () => {
       const { me, agreement } = await setup({ CURRENT_SEASON: '2027-28' });
       ctx.assignments.seed({ template_id: agreement.id, subject_id: me.id });
@@ -1492,6 +1664,7 @@ describe('documents HTTP', () => {
         locked: false,
         lockReason: null,
         complete: true,
+        missingBasics: [],
         items: [],
       });
     });
@@ -1506,6 +1679,7 @@ describe('documents HTTP', () => {
         locked: false,
         lockReason: null,
         complete: true,
+        missingBasics: [],
         items: [],
       });
       expect(warn).toHaveBeenCalledWith(
@@ -1521,6 +1695,7 @@ describe('documents HTTP', () => {
         locked: false,
         lockReason: null,
         complete: true,
+        missingBasics: [],
         items: [],
       });
     });

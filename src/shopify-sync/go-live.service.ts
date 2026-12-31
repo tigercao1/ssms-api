@@ -3,13 +3,14 @@ import { ConfigService } from '@nestjs/config';
 import { torontoToday } from '../documents/certification-validity';
 import { DocumentSubjectsRepository } from '../documents/document-subjects.repository';
 import {
-  isOnboardingComplete,
+  isOnboardingCompleteFor,
   lockFor,
   MeDocumentsService,
   toCertificationItems,
 } from '../documents/me-documents.service';
 import type {
   CertificationUploadRow,
+  ChecklistItem,
   DocumentChecklistItem,
 } from '../documents/documents.types';
 import {
@@ -21,11 +22,17 @@ import {
   type GoLiveStatus,
   verifiedCertifications,
 } from './go-live';
-import { type InstructorStage, instructorStage } from './instructor-stage';
+import {
+  type InstructorStage,
+  instructorStage,
+  nonAffiliatedStage,
+} from './instructor-stage';
 import { InstructorSyncRepository } from './instructor-sync.repository';
+import { isNonAffiliated } from '../instructors/instructor-type';
 import {
   type InstructorShopifyState,
   type InstructorSnapshot,
+  isApprovedAndActive,
   isVisible,
   type SyncCertRow,
   type SyncTrainerRow,
@@ -43,7 +50,7 @@ export interface GoLiveAssessment {
 }
 
 export interface InstructorSummary {
-  stage: InstructorStage;
+  stage: InstructorStage | null;
   onboardingComplete: boolean;
   certifications: SyncCertRow[];
   trainers: SyncTrainerRow[];
@@ -71,24 +78,21 @@ function isLive(
   return isVisible(snapshot.instructor) && state?.last_status === 'active';
 }
 
-function onboardingComplete(
+function onboardingItems(
   snapshot: InstructorSnapshot,
   certificationUploads: CertificationUploadRow[],
   documents: DocumentChecklistItem[],
   today: string,
-): boolean {
-  return (
-    lockFor(snapshot.instructor) === null &&
-    isOnboardingComplete([
-      ...documents,
-      ...toCertificationItems(
-        snapshot.certifications,
-        certificationUploads,
-        today,
-        false,
-      ),
-    ])
-  );
+): ChecklistItem[] {
+  return [
+    ...documents,
+    ...toCertificationItems(
+      snapshot.certifications,
+      certificationUploads,
+      today,
+      false,
+    ),
+  ];
 }
 
 @Injectable()
@@ -114,7 +118,7 @@ export class GoLiveService {
     const [certificationUploads, documents] = await Promise.all([
       this.subjects.listCertificationUploads(instructorId),
       isVisible(snapshot.instructor)
-        ? this.documents.onboardingDocuments(instructorId)
+        ? this.documents.onboardingDocuments(snapshot.instructor)
         : Promise.resolve([]),
     ]);
     const goLive = goLiveSnapshot(snapshot, certificationUploads, documents);
@@ -133,7 +137,11 @@ export class GoLiveService {
     today = torontoToday(),
   ): Promise<Map<string, InstructorStage>> {
     const summaries = await this.summaries(instructorIds, today);
-    return new Map([...summaries].map(([id, summary]) => [id, summary.stage]));
+    return new Map(
+      [...summaries].flatMap(([id, { stage }]) =>
+        stage === null ? [] : [[id, stage] as const],
+      ),
+    );
   }
 
   async summaries(
@@ -142,13 +150,24 @@ export class GoLiveService {
   ): Promise<Map<string, InstructorSummary>> {
     const snapshots = await this.repo.loadSnapshots(instructorIds);
     const found = [...snapshots.keys()];
-    const visible = [...snapshots.values()]
-      .filter((snapshot) => isVisible(snapshot.instructor))
-      .map((snapshot) => snapshot.instructor.id);
+    const instructorsWhere = (
+      keep: (snapshot: InstructorSnapshot) => boolean,
+    ) =>
+      [...snapshots.values()]
+        .filter(keep)
+        .map((snapshot) => snapshot.instructor);
+    const idsWhere = (keep: (snapshot: InstructorSnapshot) => boolean) =>
+      instructorsWhere(keep).map((instructor) => instructor.id);
     const [uploads, documents, states] = await Promise.all([
       this.subjects.listCertificationUploadsFor(found),
-      this.documents.onboardingDocumentsFor(visible),
-      this.repo.getStates(visible),
+      this.documents.onboardingDocumentsFor(
+        instructorsWhere((snapshot) =>
+          isApprovedAndActive(snapshot.instructor),
+        ),
+      ),
+      this.repo.getStates(
+        idsWhere((snapshot) => isVisible(snapshot.instructor)),
+      ),
     ]);
     return new Map(
       [...snapshots].map(([id, snapshot]) => {
@@ -159,21 +178,26 @@ export class GoLiveService {
           instructorUploads,
           instructorDocuments,
         );
+        const items = onboardingItems(
+          snapshot,
+          instructorUploads,
+          instructorDocuments,
+          today,
+        );
         return [
           id,
           {
-            stage: instructorStage(
-              goLive,
-              goLiveReadiness(goLive, today),
-              isLive(snapshot, states.get(id)),
-              today,
-            ),
-            onboardingComplete: onboardingComplete(
-              snapshot,
-              instructorUploads,
-              instructorDocuments,
-              today,
-            ),
+            stage: isNonAffiliated(snapshot.instructor)
+              ? nonAffiliatedStage(goLive, items, today)
+              : instructorStage(
+                  goLive,
+                  goLiveReadiness(goLive, today),
+                  isLive(snapshot, states.get(id)),
+                  today,
+                ),
+            onboardingComplete:
+              lockFor(snapshot.instructor) === null &&
+              isOnboardingCompleteFor(snapshot.instructor, items),
             certifications: snapshot.certifications,
             trainers: snapshot.trainers,
           },

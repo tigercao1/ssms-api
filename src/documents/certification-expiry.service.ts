@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { isNonAffiliated } from '../instructors/instructor-type';
 import { resolveEmailLanguage } from '../mailer/email-language';
 import { MailerService } from '../mailer/mailer.service';
 import {
@@ -175,6 +176,7 @@ export class CertificationExpiryService {
         level,
         validUntil: upload.valid_until,
         uploadUrl: this.mailer.portalLink(CERTIFICATION_REUPLOAD_PATH),
+        nonAffiliated: isNonAffiliated(instructor),
       },
       mode: 'background',
       instructorId: instructor.id,

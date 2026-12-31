@@ -28,7 +28,7 @@ import { IsPastDateString } from './is-past-date-string.validator';
  *   - `disciplineIds`    — disciplines are derived from certifications.
  *   - `csiaCertificationIds` / `casiCertificationIds` — replaced by structured
  *     `certifications[]` rows.
- *   - `approvalStatus`, `isActive` — admin-only.
+ *   - `approvalStatus`, `isActive`, `instructorType` — admin-only.
  *
  * The global ValidationPipe runs with `whitelist + forbidNonWhitelisted`, so any
  * of the above sent by a client is rejected rather than silently applied.

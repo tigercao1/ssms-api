@@ -5,6 +5,7 @@ import {
   formatTrainerStatus,
   type TrainerDiscipline,
 } from '../instructors/cert-display.formatter';
+import type { InstructorType } from '../instructors/instructor-type';
 import type { InstructorSummary } from '../shopify-sync/go-live.service';
 import type { AdminInstructorRow } from './admin.types';
 
@@ -19,6 +20,7 @@ export const INSTRUCTOR_EXPORT_COLUMNS = [
   'Date of Birth',
   'Certifications',
   'MSLM Podium Pass Holder',
+  'Instructor Type',
 ];
 
 export interface InstructorExportRow {
@@ -28,6 +30,7 @@ export interface InstructorExportRow {
   dateOfBirth: string;
   certifications: string;
   mslPassHolder: boolean;
+  instructorType: InstructorType;
 }
 
 const CERTIFICATION_GROUPS: { org: CertOrg; discipline: TrainerDiscipline }[] =
@@ -102,6 +105,7 @@ export function instructorExportRow(
       summary ?? { certifications: [], trainers: [] },
     ),
     mslPassHolder,
+    instructorType: row.instructor_type,
   };
 }
 
@@ -115,6 +119,7 @@ export function instructorExportCsv(rows: InstructorExportRow[]): string {
       row.dateOfBirth,
       row.certifications,
       row.mslPassHolder ? 'TRUE' : 'FALSE',
+      row.instructorType,
     ]),
   ].map((cells) => cells.map((cell) => quote(textCell(cell))).join(','));
   return `${CSV_BOM}${lines.join('\r\n')}\r\n`;

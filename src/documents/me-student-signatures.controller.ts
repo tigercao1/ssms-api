@@ -7,7 +7,11 @@ import { StudentSignaturesQueryDto } from './dto/form.dto';
 import type { StudentSignature } from './form-templates.types';
 import { SignatureLookupsService } from './signature-lookups.service';
 
-/** `GET /me/students/signatures?q=`: whether the caller's own students signed a waiver, by name. */
+/**
+ * `GET /me/students/signatures?q=`: whether the caller's own students signed a
+ * waiver, by name. 403 with the lesson insurance lock `reason` until the
+ * caller is approved, active and has finished onboarding.
+ */
 @Controller('me/students/signatures')
 @UseGuards(SupabaseAuthGuard, EmailVerifiedGuard)
 export class MeStudentSignaturesController {

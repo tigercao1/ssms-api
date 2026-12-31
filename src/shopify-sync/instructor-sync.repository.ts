@@ -15,8 +15,8 @@ import type {
 } from './instructor-sync.types';
 
 const INSTRUCTOR_COLUMNS =
-  'id, display_name_en, display_name_zh, first_name, bio_en, bio_zh, profile_photo_url, profile_photo_version, ' +
-  'photo_2_url, photo_2_version, photo_3_url, photo_3_version, min_student_age, display_order, approval_status, is_active';
+  'id, display_name_en, display_name_zh, first_name, last_name, date_of_birth, bio_en, bio_zh, profile_photo_url, profile_photo_version, ' +
+  'photo_2_url, photo_2_version, photo_3_url, photo_3_version, min_student_age, display_order, approval_status, is_active, instructor_type';
 
 const STATE_TABLE = 'instructor_shopify_state';
 const INSTRUCTOR_ID_CHUNK = 100;

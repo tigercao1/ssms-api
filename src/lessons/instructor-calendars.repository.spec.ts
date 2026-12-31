@@ -35,6 +35,11 @@ describe('SupabaseInstructorCalendarsRepository', () => {
     await expect(repo.find(ID)).resolves.toBeNull();
     await expect(repo.list()).resolves.toEqual([row]);
     expect(queries[1].ops[0][1]).toContain('display_name_zh');
+    expect(queries[1].ops).toContainEqual([
+      'eq',
+      'instructor_type',
+      'affiliated',
+    ]);
   });
 
   it('upserts on instructor_id and records who changed it', async () => {

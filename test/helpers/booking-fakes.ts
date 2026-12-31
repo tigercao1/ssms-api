@@ -252,6 +252,7 @@ const instructor = (
   display_name_zh: null,
   approval_status: 'approved',
   is_active: true,
+  instructor_type: 'affiliated',
   email: `${name.toLowerCase()}@example.com`,
   preferred_language: 'en',
   ...overrides,
@@ -377,7 +378,9 @@ export class InMemoryBookingRepository extends BookingRepository {
         .filter((i) =>
           ids
             ? ids.includes(i.id)
-            : i.is_active && i.approval_status === 'approved',
+            : i.is_active &&
+              i.approval_status === 'approved' &&
+              i.instructor_type === 'affiliated',
         )
         .map(
           ({
@@ -386,12 +389,14 @@ export class InMemoryBookingRepository extends BookingRepository {
             display_name_zh,
             approval_status,
             is_active,
+            instructor_type,
           }) => ({
             id,
             display_name_en,
             display_name_zh,
             approval_status,
             is_active,
+            instructor_type,
           }),
         ),
     );

@@ -143,6 +143,10 @@ export class InMemoryLessonInsuranceRepository extends LessonInsuranceRepository
       authUserId,
       approval_status: approval,
       is_active: true,
+      first_name: null,
+      last_name: null,
+      date_of_birth: null,
+      instructor_type: 'affiliated',
       display_name_en: name,
       display_name_zh: nameZh,
       email: `${name.toLowerCase().replace(/\s+/g, '.')}@example.com`,
@@ -161,6 +165,10 @@ export class InMemoryLessonInsuranceRepository extends LessonInsuranceRepository
             id: found.id,
             approval_status: found.approval_status,
             is_active: found.is_active,
+            first_name: found.first_name,
+            last_name: found.last_name,
+            date_of_birth: found.date_of_birth,
+            instructor_type: found.instructor_type,
           }
         : null,
     );
@@ -174,6 +182,10 @@ export class InMemoryLessonInsuranceRepository extends LessonInsuranceRepository
             id: found.id,
             approval_status: found.approval_status,
             is_active: found.is_active,
+            first_name: found.first_name,
+            last_name: found.last_name,
+            date_of_birth: found.date_of_birth,
+            instructor_type: found.instructor_type,
           }
         : null,
     );

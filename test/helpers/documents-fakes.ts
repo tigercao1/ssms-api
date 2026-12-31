@@ -22,6 +22,7 @@ import {
   type NewDocumentTemplate,
 } from '../../src/documents/document-templates.repository';
 import type {
+  ArchivedOutsideGroup,
   AssignmentStatus,
   CertificationUploadRow,
   DocumentAssignmentRow,
@@ -32,11 +33,15 @@ import type {
   DocumentTemplateTranslationWrite,
   DocumentTemplateWrite,
   InstructorCertificationRow,
+  GroupSyncChange,
   NewAssignmentRow,
   SubjectType,
+  TemplateAssignGroup,
   TemplateAssignmentStats,
   TemplateStatus,
 } from '../../src/documents/documents.types';
+import { groupIncludes } from '../../src/documents/documents.types';
+import type { InstructorType } from '../../src/instructors/instructor-type';
 import {
   ObjectTooLargeError,
   PrivateStorageClient,
@@ -191,6 +196,7 @@ export function templateRow(
     required: true,
     status: 'live',
     assign_to: 'selected',
+    assign_group: 'affiliated',
     season: '2026-27',
     published_at: null,
     published_by: null,
@@ -253,13 +259,15 @@ export class InMemoryDocumentTemplatesRepository extends DocumentTemplatesReposi
   async listLiveForAll(
     audience: DocumentTemplateRow['audience'],
     season?: string | null,
+    instructorType?: InstructorType,
   ): Promise<DocumentTemplateRow[]> {
     return (await this.list()).filter(
       (t) =>
         t.audience === audience &&
         t.status === 'live' &&
         t.assign_to === 'all' &&
-        (!season || t.season === season),
+        (!season || t.season === season) &&
+        (!instructorType || groupIncludes(t.assign_group, instructorType)),
     );
   }
 
@@ -435,6 +443,8 @@ export class InMemoryDocumentAssignmentsRepository extends DocumentAssignmentsRe
             description_zh: t.description_zh,
             required: t.required,
             status: t.status,
+            assign_to: t.assign_to,
+            assign_group: t.assign_group,
             sort_order: t.sort_order,
             source_language: t.source_language,
             source_key: t.source_key,
@@ -592,7 +602,9 @@ export class InMemoryDocumentAssignmentsRepository extends DocumentAssignmentsRe
         return (
           r.subject_type === 'instructor' &&
           instructor?.approval_status === 'approved' &&
-          instructor.is_active
+          instructor.is_active &&
+          (template.assign_to !== 'all' ||
+            groupIncludes(template.assign_group, instructor.instructor_type))
         );
       });
       stats.set(id, {
@@ -607,6 +619,103 @@ export class InMemoryDocumentAssignmentsRepository extends DocumentAssignmentsRe
       });
     }
     return Promise.resolve(stats);
+  }
+
+  syncInstructorGroup(instructorId: string): Promise<GroupSyncChange[]> {
+    const instructor = this.subjects?.instructors.get(instructorId);
+    if (!instructor) {
+      return Promise.resolve([]);
+    }
+    const changes: GroupSyncChange[] = [];
+    for (const row of this.rows.values()) {
+      const template = this.templates.rows.get(row.template_id);
+      if (
+        row.subject_type === 'instructor' &&
+        row.subject_id === instructorId &&
+        row.status !== 'completed' &&
+        row.status !== 'archived' &&
+        row.completed_at === null &&
+        template?.assign_to === 'all' &&
+        !groupIncludes(template.assign_group, instructor.instructor_type)
+      ) {
+        this.rows.set(row.id, { ...row, status: 'archived' });
+        changes.push({
+          change: 'archived',
+          assignmentId: row.id,
+          templateId: row.template_id,
+          season: row.season,
+        });
+      }
+    }
+    if (instructor.approval_status === 'approved' && instructor.is_active) {
+      const live = [...this.templates.rows.values()]
+        .filter(
+          (t) =>
+            t.status === 'live' &&
+            t.assign_to === 'all' &&
+            t.audience === 'instructor' &&
+            t.source_key !== null &&
+            t.season !== null &&
+            groupIncludes(t.assign_group, instructor.instructor_type),
+        )
+        .sort(
+          (a, b) =>
+            a.sort_order - b.sort_order || a.title_en.localeCompare(b.title_en),
+        );
+      for (const template of live) {
+        const held = [...this.rows.values()].some(
+          (r) =>
+            r.template_id === template.id &&
+            r.subject_type === 'instructor' &&
+            r.subject_id === instructorId &&
+            r.season === template.season &&
+            r.status !== 'archived',
+        );
+        if (!held) {
+          const row = this.seed({
+            template_id: template.id,
+            subject_id: instructorId,
+            season: template.season,
+          });
+          changes.push({
+            change: 'created',
+            assignmentId: row.id,
+            templateId: template.id,
+            season: template.season,
+          });
+        }
+      }
+    }
+    return Promise.resolve(changes);
+  }
+
+  archiveOutsideGroup(templateId: string): Promise<ArchivedOutsideGroup[]> {
+    const template = this.templates.rows.get(templateId);
+    if (template?.assign_to !== 'all' || template.assign_group === 'everyone') {
+      return Promise.resolve([]);
+    }
+    const archived: ArchivedOutsideGroup[] = [];
+    for (const row of this.rows.values()) {
+      const instructor = this.subjects?.instructors.get(row.subject_id);
+      if (
+        row.template_id === templateId &&
+        row.subject_type === 'instructor' &&
+        row.status !== 'completed' &&
+        row.status !== 'archived' &&
+        row.completed_at === null &&
+        instructor &&
+        instructor.instructor_type !== template.assign_group
+      ) {
+        this.rows.set(row.id, { ...row, status: 'archived' });
+        archived.push({
+          assignmentId: row.id,
+          subjectId: row.subject_id,
+          season: row.season,
+          previousStatus: row.status,
+        });
+      }
+    }
+    return Promise.resolve(archived);
   }
 
   listDueForReminder(
@@ -703,8 +812,10 @@ export class InMemoryDocumentSubjectsRepository extends DocumentSubjectsReposito
       first_name: null,
       last_name: null,
       display_name_en: 'Eddie',
+      date_of_birth: null,
       approval_status: 'approved',
       is_active: true,
+      instructor_type: 'affiliated',
       preferred_language: 'en',
       ...overrides,
     };
@@ -726,26 +837,35 @@ export class InMemoryDocumentSubjectsRepository extends DocumentSubjectsReposito
     return Promise.resolve(this.instructors.get(id) ?? null);
   }
 
-  listActiveApprovedInstructorIds(): Promise<string[]> {
+  listActiveApprovedInstructorIds(
+    group: TemplateAssignGroup = 'everyone',
+  ): Promise<string[]> {
     return Promise.resolve(
       [...this.instructors.values()]
-        .filter((i) => i.approval_status === 'approved' && i.is_active)
+        .filter(
+          (i) =>
+            i.approval_status === 'approved' &&
+            i.is_active &&
+            groupIncludes(group, i.instructor_type),
+        )
         .map((i) => i.id),
     );
   }
 
-  countActiveApprovedInstructors(): Promise<number> {
-    return Promise.resolve(
-      [...this.instructors.values()].filter(
-        (i) => i.approval_status === 'approved' && i.is_active,
-      ).length,
-    );
+  async countActiveApprovedInstructors(
+    group: TemplateAssignGroup = 'everyone',
+  ): Promise<number> {
+    return (await this.listActiveApprovedInstructorIds(group)).length;
   }
 
-  countPendingInstructors(): Promise<number> {
+  countPendingInstructors(
+    group: TemplateAssignGroup = 'everyone',
+  ): Promise<number> {
     return Promise.resolve(
       [...this.instructors.values()].filter(
-        (i) => i.approval_status === 'pending',
+        (i) =>
+          i.approval_status === 'pending' &&
+          groupIncludes(group, i.instructor_type),
       ).length,
     );
   }

@@ -40,6 +40,7 @@ import {
   EARNINGS_STATEMENTS_DISABLED,
   EARNINGS_STATEMENTS_LEGAL_NAME_REQUIRED,
   EARNINGS_STATEMENTS_NOT_ELIGIBLE,
+  EARNINGS_STATEMENTS_NOT_FOR_NON_AFFILIATED,
   EarningsStatementsService,
   type EarningsStatementsResponse,
   STATEMENT_NO_TAUGHT_LESSON,
@@ -617,6 +618,25 @@ describe('earnings statements (HTTP)', () => {
             status === 403
               ? EARNINGS_STATEMENTS_NOT_ELIGIBLE
               : EARNINGS_STATEMENTS_LEGAL_NAME_REQUIRED,
+        });
+      },
+    );
+
+    it.each([
+      ['approved and active', {}],
+      ['deactivated', { is_active: false }],
+    ] as const)(
+      'refuses a non-affiliated instructor who is %s with reason non_affiliated',
+      async (_label, overrides) => {
+        seedInstructor({ instructor_type: 'non_affiliated', ...overrides });
+        expect((await list().expect(200)).body).toEqual({
+          state: 'not_eligible',
+          periods: [],
+        });
+        const res = await pdf(december.id).expect(403);
+        expect(res.body).toMatchObject({
+          message: EARNINGS_STATEMENTS_NOT_FOR_NON_AFFILIATED,
+          reason: 'non_affiliated',
         });
       },
     );

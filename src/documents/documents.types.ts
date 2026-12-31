@@ -1,3 +1,4 @@
+import type { InstructorType } from '../instructors/instructor-type';
 import type { CertificationState } from './certification-validity';
 
 /**
@@ -30,6 +31,28 @@ export type DocumentLanguage = (typeof DOCUMENT_LANGUAGES)[number];
 
 export const TEMPLATE_ASSIGN_TO = ['all', 'selected'] as const;
 export type TemplateAssignTo = (typeof TEMPLATE_ASSIGN_TO)[number];
+
+export const TEMPLATE_ASSIGN_GROUPS = [
+  'everyone',
+  'affiliated',
+  'non_affiliated',
+] as const;
+export type TemplateAssignGroup = (typeof TEMPLATE_ASSIGN_GROUPS)[number];
+export const DEFAULT_ASSIGN_GROUP: TemplateAssignGroup = 'affiliated';
+
+export function groupIncludes(
+  group: TemplateAssignGroup,
+  instructorType: InstructorType,
+): boolean {
+  return group === 'everyone' || group === instructorType;
+}
+
+export function audienceGroup(template: {
+  assign_to: TemplateAssignTo | null;
+  assign_group: TemplateAssignGroup;
+}): TemplateAssignGroup {
+  return template.assign_to === 'all' ? template.assign_group : 'everyone';
+}
 
 export const FIELD_TYPES = [
   'signature',
@@ -106,6 +129,7 @@ export interface DocumentTemplateRow {
   required: boolean;
   status: TemplateStatus;
   assign_to: TemplateAssignTo | null;
+  assign_group: TemplateAssignGroup;
   season: string | null;
   published_at: string | null;
   published_by: string | null;
@@ -161,6 +185,8 @@ export type AssignmentTemplateRow = Pick<
   | 'description_zh'
   | 'required'
   | 'status'
+  | 'assign_to'
+  | 'assign_group'
   | 'sort_order'
   | 'source_language'
   | 'source_key'
@@ -238,10 +264,25 @@ export interface DocumentInstructorRow {
   first_name: string | null;
   last_name: string | null;
   display_name_en: string;
+  date_of_birth: string | null;
   approval_status: string;
   is_active: boolean;
+  instructor_type: InstructorType;
   preferred_language: string | null;
 }
+
+export const BASICS_COLUMNS =
+  'first_name, last_name, date_of_birth, instructor_type';
+
+export type BasicsSource = Pick<
+  DocumentInstructorRow,
+  | 'instructor_type'
+  | 'first_name'
+  | 'last_name'
+  | 'date_of_birth'
+  | 'approval_status'
+  | 'is_active'
+>;
 
 /** One `instructor_certifications` row. */
 export interface InstructorCertificationRow {
@@ -262,6 +303,7 @@ export interface TemplateSummary {
   required: boolean;
   status: TemplateStatus;
   assignTo: TemplateAssignTo | null;
+  assignGroup: TemplateAssignGroup;
   season: string | null;
   publishedAt: string | null;
   hasCompletedAssignments: boolean;
@@ -396,6 +438,20 @@ export interface AssignmentResult {
   skipped: number;
 }
 
+export interface GroupSyncChange {
+  change: 'archived' | 'created';
+  assignmentId: string;
+  templateId: string;
+  season: string | null;
+}
+
+export interface ArchivedOutsideGroup {
+  assignmentId: string;
+  subjectId: string;
+  season: string | null;
+  previousStatus: AssignmentStatus;
+}
+
 /** `GET /admin/documents/templates/:id/publish-preview`. */
 export interface PublishPreview {
   season: string;
@@ -457,12 +513,19 @@ export type OnboardingLockReason =
   | ChecklistLockReason
   | 'onboarding_incomplete';
 
+export type MissingBasic =
+  | 'legalName'
+  | 'dateOfBirth'
+  | 'membershipCard'
+  | 'documents';
+
 /** `GET /me/documents`; while `locked`, `items` is a preview and nothing is assigned. */
 export interface Checklist {
   season: string | null;
   locked: boolean;
   lockReason: ChecklistLockReason | null;
   complete: boolean;
+  missingBasics: MissingBasic[];
   items: ChecklistItem[];
 }
 

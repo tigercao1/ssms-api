@@ -53,6 +53,7 @@ class InMemoryInstructors extends InstructorsRepository {
     preferred_language: 'en',
     approval_status: 'approved',
     is_active: true,
+    instructor_type: 'affiliated',
     inserted_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
   };
@@ -282,6 +283,34 @@ describe('bio draft routes (HTTP)', () => {
   ])('rejects %s with 400', async (_label, body) => {
     await ctx.http().post('/me/instructor/bio/draft').send(body).expect(400);
     expect(ctx.quota.used).toBe(0);
+  });
+
+  it('answers 403 non_affiliated without using a slot for a non-affiliated instructor', async () => {
+    ctx.repo.row.instructor_type = 'non_affiliated';
+    const res = await ctx
+      .http()
+      .post('/me/instructor/bio/draft')
+      .send({ text: 'Hi', mode: 'refine' })
+      .expect(403);
+    expect(res.body).toEqual({ code: 'non_affiliated' });
+    expect(ctx.quota.used).toBe(0);
+    expect(draft).not.toHaveBeenCalled();
+  });
+
+  it('GET /me/instructor returns the instructor type', async () => {
+    const res = await ctx.http().get('/me/instructor').expect(200);
+    expect(res.body).toMatchObject({ instructorType: 'affiliated' });
+  });
+
+  it('rejects instructorType in PATCH /me/instructor with 400 and keeps the type', async () => {
+    await ctx
+      .http()
+      .patch('/me/instructor')
+      .send({ instructorType: 'non_affiliated' })
+      .expect(400);
+    expect(ctx.repo.patches).toEqual([]);
+    const res = await ctx.http().get('/me/instructor').expect(200);
+    expect(res.body).toMatchObject({ instructorType: 'affiliated' });
   });
 
   it('accepts text of exactly 2000 characters', async () => {

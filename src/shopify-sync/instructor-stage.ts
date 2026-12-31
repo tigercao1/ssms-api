@@ -1,8 +1,13 @@
 import { isCertificationSatisfied } from '../documents/certification-validity';
-import type { ChecklistLockReason } from '../documents/documents.types';
+import type {
+  ChecklistItem,
+  ChecklistLockReason,
+} from '../documents/documents.types';
 import {
   isDocumentItemDone,
+  isOnboardingCompleteFor,
   lockFor,
+  missingBasics,
   toCertificationItems,
 } from '../documents/me-documents.service';
 import type { GoLiveReadiness, GoLiveSnapshot } from './go-live';
@@ -70,6 +75,26 @@ export function instructorStage(
   const { done, inReview, total } = onboardingProgress(snapshot, today);
   const hasProfileGaps = readiness.missing.some((m) => m.group === 'profile');
   return inReview > 0 && done + inReview === total && !hasProfileGaps
+    ? 'in_review'
+    : 'onboarding';
+}
+
+export function nonAffiliatedStage(
+  snapshot: GoLiveSnapshot,
+  items: readonly ChecklistItem[],
+  today: string,
+): InstructorStage | null {
+  const lock = lockFor(snapshot.instructor);
+  if (lock) {
+    return LOCKED_STAGE[lock.reason];
+  }
+  if (isOnboardingCompleteFor(snapshot.instructor, items)) {
+    return null;
+  }
+  const { done, inReview, total } = onboardingProgress(snapshot, today);
+  return missingBasics(snapshot.instructor, items).length === 0 &&
+    inReview > 0 &&
+    done + inReview === total
     ? 'in_review'
     : 'onboarding';
 }

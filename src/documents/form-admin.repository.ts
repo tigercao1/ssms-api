@@ -117,6 +117,7 @@ export abstract class FormAdminRepository {
     toCustomerId: string,
   ): Promise<boolean>;
   abstract customerSignatures(customerId: string): Promise<SignedDocumentRow[]>;
+  abstract instructorWaiverCode(instructorId: string): Promise<string>;
 }
 
 @Injectable()
@@ -343,5 +344,16 @@ export class SupabaseFormAdminRepository extends FormAdminRepository {
       has_signed_copy: row.signed_key !== null,
       source: row.source,
     }));
+  }
+
+  async instructorWaiverCode(instructorId: string): Promise<string> {
+    const { data, error } = (await this.supabase.rpc('instructor_waiver_code', {
+      p_instructor_id: instructorId,
+    })) as DbResult<string>;
+    check(error, 'load instructor waiver code');
+    if (!data) {
+      throw new Error('Failed to load instructor waiver code: none returned');
+    }
+    return data;
   }
 }

@@ -45,7 +45,7 @@ import type {
 
 const EXPORT = '/admin/instructors/export.csv';
 const HEADER =
-  'Name,Email,Phone,Date of Birth,Certifications,MSLM Podium Pass Holder';
+  'Name,Email,Phone,Date of Birth,Certifications,MSLM Podium Pass Holder,Instructor Type';
 
 const idOf = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -73,6 +73,7 @@ function makeRow(
     preferred_language: 'zh-CN',
     approval_status: 'approved',
     is_active: true,
+    instructor_type: 'affiliated',
     inserted_at: new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString(),
     updated_at: '2026-01-01T00:00:00.000Z',
     instructor_calendars: n % 2 === 0 ? { instructor_id: idOf(n) } : null,
@@ -110,6 +111,11 @@ class InMemoryInstructors {
           (r) =>
             filter.calendarConnected === undefined ||
             (r.instructor_calendars !== null) === filter.calendarConnected,
+        )
+        .filter(
+          (r) =>
+            filter.instructorType === undefined ||
+            r.instructor_type === filter.instructorType,
         )
         .filter(
           (r) =>
@@ -258,10 +264,10 @@ describe('GET /admin/instructors/export.csv', () => {
 
     expect(csvLines(res)).toEqual([
       HEADER,
-      'Coach 4,coach4@example.com,,,,FALSE',
-      'Nick 3,coach3@example.com,,,,FALSE',
-      'Coach 2,coach2@example.com,,,CSIA Level 3 Partial; CSIA Level 2 Trainer,TRUE',
-      'Coach 1,coach1@example.com,,1990-04-05,,TRUE',
+      'Coach 4,coach4@example.com,,,,FALSE,affiliated',
+      'Nick 3,coach3@example.com,,,,FALSE,affiliated',
+      'Coach 2,coach2@example.com,,,CSIA Level 3 Partial; CSIA Level 2 Trainer,TRUE,affiliated',
+      'Coach 1,coach1@example.com,,1990-04-05,,TRUE,affiliated',
       '',
     ]);
     expect(res.text).not.toContain('教练');
@@ -297,6 +303,7 @@ describe('GET /admin/instructors/export.csv', () => {
             'Date of Birth',
             'Certifications',
             'MSLM Podium Pass Holder',
+            'Instructor Type',
           ],
           filters: {
             status: null,
@@ -305,6 +312,7 @@ describe('GET /admin/instructors/export.csv', () => {
             search: true,
             stages: ['in_review', 'live'],
             onboarding: 'incomplete',
+            instructorType: null,
           },
           rowCount: 2,
           nonAsciiNames: 1,
@@ -328,7 +336,9 @@ describe('GET /admin/instructors/export.csv', () => {
 
     expect(res.headers['x-export-non-ascii-names']).toBe('2');
     expect(emailsOf(res)).toHaveLength(3);
-    expect(csvLines(res)[1]).toBe('小明 王,coach3@example.com,,,,FALSE');
+    expect(csvLines(res)[1]).toBe(
+      '小明 王,coach3@example.com,,,,FALSE,affiliated',
+    );
     expect(ctx.audit.entries[0].metadata).toMatchObject({
       rowCount: 3,
       nonAsciiNames: 2,
@@ -389,6 +399,23 @@ describe('GET /admin/instructors/export.csv', () => {
       'coach5@example.com',
       'coach2@example.com',
     ]);
+  });
+
+  it('narrows by instructor type and writes the type of each row', async () => {
+    ctx = await build(4);
+    ctx.repo.rows[1].instructor_type = 'non_affiliated';
+    ctx.lookup.set(2, { stage: null });
+
+    const res = await download('?instructorType=non_affiliated').expect(200);
+
+    expect(csvLines(res).slice(1, -1)).toEqual([
+      'Coach 2,coach2@example.com,,,,FALSE,non_affiliated',
+    ]);
+    expect(ctx.repo.calls).toEqual([{ instructorType: 'non_affiliated' }]);
+    expect(ctx.audit.entries[0].metadata).toMatchObject({
+      filters: { instructorType: 'non_affiliated' },
+      rowCount: 1,
+    });
   });
 
   it('splits instructors into onboarding complete and incomplete with nothing left over', async () => {

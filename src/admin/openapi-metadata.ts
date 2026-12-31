@@ -385,6 +385,10 @@ export default async () => {
             },
             PublishTemplateDto: {
               assignTo: { required: true, enum: ['all', 'selected'] },
+              assignGroup: {
+                required: false,
+                enum: ['affiliated', 'non_affiliated', 'everyone'],
+              },
               season: { required: false, type: () => String },
               instructorIds: {
                 required: false,
@@ -394,8 +398,16 @@ export default async () => {
             },
             ChangeAudienceDto: {
               assignTo: { required: true, enum: ['all', 'selected'] },
+              assignGroup: {
+                required: false,
+                enum: ['affiliated', 'non_affiliated', 'everyone'],
+              },
             },
             PublishPreviewQueryDto: {
+              assignGroup: {
+                required: false,
+                enum: ['affiliated', 'non_affiliated', 'everyone'],
+              },
               season: { required: false, type: () => String },
             },
           },
@@ -578,6 +590,7 @@ export default async () => {
                 additionalProperties: true,
               },
               consent: { required: true, type: () => Boolean },
+              instructorCode: { required: false, type: () => Object },
             },
             FormQueryDto: { lang: { required: false, enum: ['en', 'zh'] } },
             OriginalPdfQueryDto: {
@@ -681,6 +694,10 @@ export default async () => {
               calendarConnected: { required: false, type: () => Boolean },
               q: { required: false, type: () => String, maxLength: 200 },
               onboarding: { required: false, enum: ['complete', 'incomplete'] },
+              instructorType: {
+                required: false,
+                enum: ['affiliated', 'non_affiliated'],
+              },
             },
             ListInstructorsQueryDto: {
               page: { required: false, type: () => Number, minimum: 1 },
@@ -800,6 +817,17 @@ export default async () => {
                 nullable: true,
                 minimum: 0,
                 maximum: 2147483647,
+              },
+            },
+          },
+        ],
+        [
+          require('./dto/update-instructor-type.dto'),
+          {
+            UpdateInstructorTypeDto: {
+              instructorType: {
+                required: true,
+                enum: ['affiliated', 'non_affiliated'],
               },
             },
           },

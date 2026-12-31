@@ -56,6 +56,11 @@ export abstract class FormSigningRepository {
     row: NewSignedFormAssignment,
   ): Promise<DocumentAssignmentRow>;
   abstract claimCopyEmail(emailHash: string): Promise<boolean>;
+  abstract linkInstructor(
+    assignmentId: string,
+    code: string,
+    studentName: string,
+  ): Promise<boolean>;
 }
 
 @Injectable()
@@ -142,6 +147,20 @@ export class SupabaseFormSigningRepository extends FormSigningRepository {
       p_global_window_seconds: FORM_COPY_EMAIL_LIMITS.globalWindowSeconds,
     })) as DbResult<boolean>;
     check(error, 'claim form copy email');
+    return data === true;
+  }
+
+  async linkInstructor(
+    assignmentId: string,
+    code: string,
+    studentName: string,
+  ): Promise<boolean> {
+    const { data, error } = (await this.supabase.rpc('link_waiver_signature', {
+      p_assignment_id: assignmentId,
+      p_code: code,
+      p_student_name: studentName,
+    })) as DbResult<boolean>;
+    check(error, 'link signed form to instructor');
     return data === true;
   }
 }

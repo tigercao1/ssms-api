@@ -89,6 +89,7 @@ GET /me/instructor/calendar
 GET /me/insurance
 GET /me/lessons
 GET /me/students/signatures
+GET /me/students/waiver-link
 GET /public/v1/instructors
 GET /public/v1/instructors/:id
 GET /reference/course-levels-offered

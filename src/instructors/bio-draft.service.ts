@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Inject,
@@ -15,6 +16,8 @@ import type {
 import { parseSourceLangs } from '../bio-translation/gemini-bio-translator';
 import { BioAiQuotaRepository, BioAiWindow } from './bio-ai-quota.repository';
 import { BioDraftDto } from './dto/bio-draft.dto';
+import type { InstructorRow } from './instructors.types';
+import { isNonAffiliated, NON_AFFILIATED_REASON } from './instructor-type';
 import { InstructorsRepository } from './instructors.repository';
 
 export const BIO_AI_DAILY_LIMIT = 5;
@@ -68,7 +71,11 @@ export class BioDraftService {
   }
 
   async draft(authUserId: string, dto: BioDraftDto): Promise<BioDraftResponse> {
-    const instructorId = await this.instructorIdFor(authUserId);
+    const instructor = await this.instructorFor(authUserId);
+    if (isNonAffiliated(instructor)) {
+      throw new ForbiddenException({ code: NON_AFFILIATED_REASON });
+    }
+    const instructorId = instructor.id;
     if (!this.translator.draft || this.translator.modelId === null) {
       throw unavailable();
     }
@@ -121,11 +128,15 @@ export class BioDraftService {
   }
 
   private async instructorIdFor(authUserId: string): Promise<string> {
+    return (await this.instructorFor(authUserId)).id;
+  }
+
+  private async instructorFor(authUserId: string): Promise<InstructorRow> {
     const instructor = await this.instructors.findByAuthUserId(authUserId);
     if (!instructor) {
       throw new NotFoundException('Instructor profile not found');
     }
-    return instructor.id;
+    return instructor;
   }
 }
 

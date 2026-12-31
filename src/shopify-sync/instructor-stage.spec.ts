@@ -156,4 +156,67 @@ describe('instructor stage', () => {
     );
     expect(await ctx.goLive.service.stages([], TODAY)).toEqual(new Map());
   });
+
+  it('gives a non-affiliated instructor no stage, even once ready and published', async () => {
+    const ctx = setup();
+    const id = ctx.add({ instructor: { instructor_type: 'non_affiliated' } });
+    ctx.verified(id);
+    await ctx.publish(id, 'active');
+
+    expect(await ctx.goLive.service.stages([id], TODAY)).toEqual(new Map());
+    const summary = (await ctx.goLive.service.summaries([id], TODAY)).get(id);
+    expect(summary?.stage).toBeNull();
+    const status = await ctx.goLive.service.status(id, TODAY);
+    expect(status).toMatchObject({ live: false, ready: false, liveUrl: null });
+  });
+
+  it('counts the basics in the onboarding summary of a non-affiliated instructor', async () => {
+    const ctx = setup();
+    const complete = ctx.add({
+      instructor: {
+        instructor_type: 'non_affiliated',
+        first_name: 'Nora',
+        last_name: 'Field',
+        date_of_birth: '1990-02-03',
+      },
+    });
+    ctx.verified(complete);
+    const noBirthDate = ctx.add({
+      instructor: {
+        instructor_type: 'non_affiliated',
+        first_name: 'Nora',
+        last_name: 'Field',
+      },
+    });
+    ctx.verified(noBirthDate);
+    const noCards = ctx.add({
+      instructor: {
+        instructor_type: 'non_affiliated',
+        first_name: 'Nora',
+        last_name: 'Field',
+        date_of_birth: '1990-02-03',
+      },
+      certifications: [],
+    });
+    const openDocument = ctx.add({
+      instructor: {
+        instructor_type: 'non_affiliated',
+        first_name: 'Nora',
+        last_name: 'Field',
+        date_of_birth: '1990-02-03',
+      },
+    });
+    ctx.verified(openDocument);
+    ctx.outstandingDocument(openDocument);
+
+    const summaries = await ctx.goLive.service.summaries(
+      [complete, noBirthDate, noCards, openDocument],
+      TODAY,
+    );
+    expect(
+      [complete, noBirthDate, noCards, openDocument].map(
+        (id) => summaries.get(id)?.onboardingComplete,
+      ),
+    ).toEqual([true, false, false, false]);
+  });
 });

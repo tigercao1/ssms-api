@@ -1,3 +1,4 @@
+import type { InstructorType } from '../instructors/instructor-type';
 import type { CertificationState } from './certification-validity';
 
 /**
@@ -238,10 +239,20 @@ export interface DocumentInstructorRow {
   first_name: string | null;
   last_name: string | null;
   display_name_en: string;
+  date_of_birth: string | null;
   approval_status: string;
   is_active: boolean;
+  instructor_type: InstructorType;
   preferred_language: string | null;
 }
+
+export const BASICS_COLUMNS =
+  'first_name, last_name, date_of_birth, instructor_type';
+
+export type BasicsSource = Pick<
+  DocumentInstructorRow,
+  'instructor_type' | 'first_name' | 'last_name' | 'date_of_birth'
+>;
 
 /** One `instructor_certifications` row. */
 export interface InstructorCertificationRow {
@@ -457,12 +468,15 @@ export type OnboardingLockReason =
   | ChecklistLockReason
   | 'onboarding_incomplete';
 
+export type MissingBasic = 'legalName' | 'dateOfBirth' | 'membershipCard';
+
 /** `GET /me/documents`; while `locked`, `items` is a preview and nothing is assigned. */
 export interface Checklist {
   season: string | null;
   locked: boolean;
   lockReason: ChecklistLockReason | null;
   complete: boolean;
+  missingBasics: MissingBasic[];
   items: ChecklistItem[];
 }
 

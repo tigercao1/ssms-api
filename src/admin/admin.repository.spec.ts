@@ -22,12 +22,13 @@ function makeSupabaseStub(result: {
     from?: string;
     select?: unknown[];
     eq: unknown[][];
+    gt: unknown[][];
     or: unknown[][];
     order: unknown[][];
     update?: unknown;
     insert?: unknown;
     delete?: boolean;
-  } = { eq: [], or: [], order: [] };
+  } = { eq: [], gt: [], or: [], order: [] };
 
   const resolved = {
     data: result.data ?? null,
@@ -42,6 +43,10 @@ function makeSupabaseStub(result: {
   });
   builder.eq = jest.fn((...a: unknown[]) => {
     calls.eq.push(a);
+    return builder;
+  });
+  builder.gt = jest.fn((...a: unknown[]) => {
+    calls.gt.push(a);
     return builder;
   });
   builder.or = jest.fn((...a: unknown[]) => {
@@ -158,6 +163,47 @@ describe('SupabaseAdminRepository', () => {
       ['approval_status', 'pending'],
       ['is_active', false],
     ]);
+  });
+
+  it('listInstructors narrows by instructor type', async () => {
+    const stub = makeSupabaseStub({ data: [] });
+    const repo = await build(stub);
+
+    await repo.listInstructors(
+      { instructorType: 'non_affiliated' },
+      FIRST_PAGE,
+    );
+
+    expect(stub.calls.eq).toEqual([['instructor_type', 'non_affiliated']]);
+    expect(stub.calls.select?.[0]).toContain('instructor_type');
+  });
+
+  it('countUpcomingClasses counts scheduled classes that have not ended', async () => {
+    const stub = makeSupabaseStub({ count: 2 });
+    const repo = await build(stub);
+
+    await expect(
+      repo.countUpcomingClasses('i1', '2026-12-31T15:00:00.000Z'),
+    ).resolves.toBe(2);
+
+    expect(stub.calls.from).toBe('classes');
+    expect(stub.calls.select).toEqual(['id', { count: 'exact', head: true }]);
+    expect(stub.calls.eq).toEqual([
+      ['instructor_id', 'i1'],
+      ['status', 'scheduled'],
+    ]);
+    expect(stub.calls.gt).toEqual([['ends_at', '2026-12-31T15:00:00.000Z']]);
+  });
+
+  it('countUpcomingClasses treats a null count as 0 and surfaces errors as 500', async () => {
+    const empty = await build(makeSupabaseStub({ count: null }));
+    await expect(empty.countUpcomingClasses('i1', 'now')).resolves.toBe(0);
+    const failing = await build(
+      makeSupabaseStub({ error: { message: 'boom' } }),
+    );
+    await expect(
+      failing.countUpcomingClasses('i1', 'now'),
+    ).rejects.toBeInstanceOf(InternalServerErrorException);
   });
 
   it('listInstructors surfaces Supabase errors as 500', async () => {

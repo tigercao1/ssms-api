@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isNonAffiliated } from '../instructors/instructor-type';
 import { SeasonsService } from '../seasons/seasons.service';
 import { DocumentSubjectsRepository } from './document-subjects.repository';
 import type { DocumentInstructorRow } from './documents.types';
@@ -133,7 +134,11 @@ export class EmploymentLetterService {
       return { state: 'disabled', legalName: null };
     }
     const instructor = await this.findInstructor(authUserId);
-    if (!instructor.is_active || instructor.approval_status !== 'approved') {
+    if (
+      !instructor.is_active ||
+      instructor.approval_status !== 'approved' ||
+      isNonAffiliated(instructor)
+    ) {
       return { state: 'not_eligible', legalName: null };
     }
     const today = this.seasons.today();

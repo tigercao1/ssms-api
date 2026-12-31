@@ -11,7 +11,7 @@ import type {
 
 export const DOCUMENT_INSTRUCTOR_COLUMNS =
   'id, auth_user_id, email, first_name, last_name, display_name_en, ' +
-  'approval_status, is_active, preferred_language';
+  'date_of_birth, approval_status, is_active, instructor_type, preferred_language';
 export const CERTIFICATION_UPLOADS_TABLE = 'certification_uploads';
 export const CERTIFICATION_UPLOAD_COLUMNS =
   'id, instructor_id, org, track, file_key, sha256, content_type, size_bytes, ' +

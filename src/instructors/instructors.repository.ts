@@ -13,6 +13,7 @@ import {
   ReferenceRow,
   TrainerStatusRow,
 } from './instructors.types';
+import type { InstructorType } from './instructor-type';
 import { SignupNames } from './signup-names';
 
 /** Postgres unique-violation; surfaced when two first-calls race the insert. */
@@ -40,6 +41,7 @@ export abstract class InstructorsRepository {
     authUserId: string,
     email: string,
     names: SignupNames,
+    instructorType: InstructorType,
   ): Promise<InstructorRow | null>;
   abstract getTeachingLocations(instructorId: string): Promise<ReferenceRow[]>;
   abstract getLanguages(instructorId: string): Promise<ReferenceRow[]>;
@@ -69,7 +71,7 @@ const INSTRUCTOR_COLUMNS =
   'bio_en_translated_by, bio_zh_translated_by, ' +
   'bio_en_updated_at, bio_zh_updated_at, date_of_birth, ' +
   'profile_photo_url, photo_2_url, photo_3_url, preferred_language, ' +
-  'approval_status, is_active, ' +
+  'approval_status, is_active, instructor_type, ' +
   'min_student_age, display_order, inserted_at, updated_at';
 
 @Injectable()
@@ -112,12 +114,14 @@ export class SupabaseInstructorsRepository extends InstructorsRepository {
     authUserId: string,
     email: string,
     names: SignupNames,
+    instructorType: InstructorType,
   ): Promise<InstructorRow | null> {
     const { data, error } = await this.supabase
       .from('instructors')
       .insert({
         auth_user_id: authUserId,
         email,
+        instructor_type: instructorType,
         first_name: names.firstName,
         last_name: names.lastName,
         ...(names.displayNameEn === null

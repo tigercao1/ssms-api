@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -10,6 +11,10 @@ import {
   INSTRUCTOR_PROFILE_NOT_FOUND,
   MeDocumentsService,
 } from '../documents/me-documents.service';
+import {
+  isNonAffiliated,
+  NON_AFFILIATED_REASON,
+} from '../instructors/instructor-type';
 import type { RateUnit } from '../lessons/pay-rates';
 import { toPayRate } from '../lessons/pay-rates.service';
 import {
@@ -45,6 +50,9 @@ import {
   storedLine,
   toPayable,
 } from './payroll.service';
+
+export const LESSONS_NOT_FOR_NON_AFFILIATED =
+  'Lessons and pay are only for instructors who teach for the school';
 
 export type LockReason = OnboardingLockReason;
 export type MyLessonStatus =
@@ -285,6 +293,12 @@ export class MeLessonsService {
     const instructor = await this.repo.instructorByAuthUser(authUserId);
     if (!instructor) {
       throw new NotFoundException(INSTRUCTOR_PROFILE_NOT_FOUND);
+    }
+    if (isNonAffiliated(instructor)) {
+      throw new ForbiddenException({
+        message: LESSONS_NOT_FOR_NON_AFFILIATED,
+        reason: NON_AFFILIATED_REASON,
+      });
     }
     const lockReason = await this.documents.onboardingLockFor(
       instructor,

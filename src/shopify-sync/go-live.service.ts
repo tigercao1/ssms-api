@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { torontoToday } from '../documents/certification-validity';
 import { DocumentSubjectsRepository } from '../documents/document-subjects.repository';
 import {
-  isOnboardingComplete,
+  isOnboardingCompleteFor,
   lockFor,
   MeDocumentsService,
   toCertificationItems,
@@ -23,9 +23,11 @@ import {
 } from './go-live';
 import { type InstructorStage, instructorStage } from './instructor-stage';
 import { InstructorSyncRepository } from './instructor-sync.repository';
+import { isNonAffiliated } from '../instructors/instructor-type';
 import {
   type InstructorShopifyState,
   type InstructorSnapshot,
+  isApprovedAndActive,
   isVisible,
   type SyncCertRow,
   type SyncTrainerRow,
@@ -43,7 +45,7 @@ export interface GoLiveAssessment {
 }
 
 export interface InstructorSummary {
-  stage: InstructorStage;
+  stage: InstructorStage | null;
   onboardingComplete: boolean;
   certifications: SyncCertRow[];
   trainers: SyncTrainerRow[];
@@ -79,7 +81,7 @@ function onboardingComplete(
 ): boolean {
   return (
     lockFor(snapshot.instructor) === null &&
-    isOnboardingComplete([
+    isOnboardingCompleteFor(snapshot.instructor, [
       ...documents,
       ...toCertificationItems(
         snapshot.certifications,
@@ -133,7 +135,11 @@ export class GoLiveService {
     today = torontoToday(),
   ): Promise<Map<string, InstructorStage>> {
     const summaries = await this.summaries(instructorIds, today);
-    return new Map([...summaries].map(([id, summary]) => [id, summary.stage]));
+    return new Map(
+      [...summaries].flatMap(([id, { stage }]) =>
+        stage === null ? [] : [[id, stage] as const],
+      ),
+    );
   }
 
   async summaries(
@@ -142,13 +148,18 @@ export class GoLiveService {
   ): Promise<Map<string, InstructorSummary>> {
     const snapshots = await this.repo.loadSnapshots(instructorIds);
     const found = [...snapshots.keys()];
-    const visible = [...snapshots.values()]
-      .filter((snapshot) => isVisible(snapshot.instructor))
-      .map((snapshot) => snapshot.instructor.id);
+    const idsWhere = (keep: (snapshot: InstructorSnapshot) => boolean) =>
+      [...snapshots.values()]
+        .filter(keep)
+        .map((snapshot) => snapshot.instructor.id);
     const [uploads, documents, states] = await Promise.all([
       this.subjects.listCertificationUploadsFor(found),
-      this.documents.onboardingDocumentsFor(visible),
-      this.repo.getStates(visible),
+      this.documents.onboardingDocumentsFor(
+        idsWhere((snapshot) => isApprovedAndActive(snapshot.instructor)),
+      ),
+      this.repo.getStates(
+        idsWhere((snapshot) => isVisible(snapshot.instructor)),
+      ),
     ]);
     return new Map(
       [...snapshots].map(([id, snapshot]) => {
@@ -162,12 +173,14 @@ export class GoLiveService {
         return [
           id,
           {
-            stage: instructorStage(
-              goLive,
-              goLiveReadiness(goLive, today),
-              isLive(snapshot, states.get(id)),
-              today,
-            ),
+            stage: isNonAffiliated(snapshot.instructor)
+              ? null
+              : instructorStage(
+                  goLive,
+                  goLiveReadiness(goLive, today),
+                  isLive(snapshot, states.get(id)),
+                  today,
+                ),
             onboardingComplete: onboardingComplete(
               snapshot,
               instructorUploads,

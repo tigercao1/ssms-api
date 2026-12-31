@@ -1,3 +1,4 @@
+import type { InstructorType } from '../instructors/instructor-type';
 import { rowFields } from './class-import-csv';
 import {
   BLOCKING_PROBLEMS,
@@ -21,6 +22,7 @@ export interface InstructorRef {
   id: string;
   displayNameEn: string;
   displayNameZh: string | null;
+  instructorType: InstructorType;
 }
 
 export interface CalendarRef {

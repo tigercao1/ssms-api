@@ -57,6 +57,7 @@ function makeRow(n: number): AdminInstructorListRow {
     preferred_language: 'en',
     approval_status: n % 3 === 0 ? 'pending' : 'approved',
     is_active: n % 5 !== 0,
+    instructor_type: 'affiliated',
     inserted_at: new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString(),
     updated_at: '2026-01-01T00:00:00.000Z',
     instructor_calendars:
@@ -80,6 +81,11 @@ class InMemoryInstructorList {
       .filter((r) => !filter.status || r.approval_status === filter.status)
       .filter(
         (r) => filter.isActive === undefined || r.is_active === filter.isActive,
+      )
+      .filter(
+        (r) =>
+          filter.instructorType === undefined ||
+          r.instructor_type === filter.instructorType,
       )
       .filter(
         (r) =>
@@ -119,17 +125,29 @@ const summaryOf = (stage: InstructorStage): InstructorSummary => ({
 
 class StageLookup {
   calls: string[][] = [];
+  noStage = new Set<string>();
 
   stages(ids: string[]): Promise<Map<string, InstructorStage>> {
     this.calls.push(ids);
     return Promise.resolve(
-      new Map(ids.map((id) => [id, stageOf(Number(id.slice(-12)))])),
+      new Map(
+        ids
+          .filter((id) => !this.noStage.has(id))
+          .map((id) => [id, stageOf(Number(id.slice(-12)))]),
+      ),
     );
   }
 
   async summaries(ids: string[]): Promise<Map<string, InstructorSummary>> {
     const stages = await this.stages(ids);
-    return new Map([...stages].map(([id, stage]) => [id, summaryOf(stage)]));
+    return new Map(
+      ids.map((id) => [
+        id,
+        stages.has(id)
+          ? summaryOf(stages.get(id)!)
+          : { ...summaryOf('pending'), stage: null },
+      ]),
+    );
   }
 }
 
@@ -161,6 +179,17 @@ function startListApp(
       ],
     }),
   );
+}
+
+function makeNonAffiliated(
+  ctx: { repo: InMemoryInstructorList; goLive: StageLookup },
+  ...ns: number[]
+) {
+  for (const n of ns) {
+    ctx.repo.rows.find((r) => r.id === instructorId(n))!.instructor_type =
+      'non_affiliated';
+    ctx.goLive.noStage.add(instructorId(n));
+  }
 }
 
 const ids = (res: request.Response) =>
@@ -383,7 +412,51 @@ describe('GET /admin/instructors', () => {
     expect(ctx.repo.calls[0].filter).toEqual({ status: 'pending' });
   });
 
+  it('narrows by instructor type and returns the type with a null stage for non-affiliated', async () => {
+    ctx = await build(10);
+    makeNonAffiliated(ctx, 9, 4);
+    const res = await list('?instructorType=non_affiliated').expect(200);
+    expect(
+      (res.body as AdminInstructorListRecord[]).map((r) => [
+        r.id,
+        r.instructorType,
+        r.stage,
+      ]),
+    ).toEqual([
+      [instructorId(9), 'non_affiliated', null],
+      [instructorId(4), 'non_affiliated', null],
+    ]);
+    expect(res.headers['x-total-count']).toBe('2');
+    expect(ctx.repo.calls[0].filter).toEqual({
+      instructorType: 'non_affiliated',
+    });
+    const paged = await list(
+      '?instructorType=affiliated&page=1&limit=2',
+    ).expect(200);
+    expect(
+      (paged.body as AdminInstructorListRecord[]).map((r) => [
+        r.instructorType,
+        r.stage,
+      ]),
+    ).toEqual([
+      ['affiliated', stageOf(10)],
+      ['affiliated', stageOf(8)],
+    ]);
+    expect(paged.headers['x-total-count']).toBe('8');
+  });
+
+  it('never matches a non-affiliated instructor on a stage filter', async () => {
+    ctx = await build(14);
+    makeNonAffiliated(ctx, 14, 7);
+    const res = await list(`?stage=${INSTRUCTOR_STAGES.join(',')}`).expect(200);
+    expect(ids(res)).toEqual(
+      newestFirst(13, 12, 11, 10, 9, 8, 6, 5, 4, 3, 2, 1),
+    );
+  });
+
   it.each([
+    'instructorType=other',
+    'instructorType=',
     'stage=held',
     'stage=live,published',
     'stage=approved',
@@ -435,6 +508,18 @@ describe('GET /admin/instructors/stage-counts', () => {
     );
     expect(ctx.repo.calls).toEqual([{ filter: {}, page: undefined }]);
     expect(ctx.goLive.calls[0]).toHaveLength(60);
+  });
+
+  it('leaves non-affiliated instructors out of every count', async () => {
+    ctx = await build(14);
+    makeNonAffiliated(ctx, 14, 7);
+    const res = await counts().set('Authorization', admin).expect(200);
+    expect(
+      Object.values(res.body as Record<string, number>).reduce(
+        (a, b) => a + b,
+        0,
+      ),
+    ).toBe(12);
   });
 });
 

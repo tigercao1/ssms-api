@@ -48,6 +48,7 @@ import {
 import { UpdateActivationDto } from './dto/update-activation.dto';
 import { UpdateApprovalStatusDto } from './dto/update-approval-status.dto';
 import { UpdateDisplayOrderDto } from './dto/update-display-order.dto';
+import { UpdateInstructorTypeDto } from './dto/update-instructor-type.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { Roles, RolesGuard } from './roles.guard';
 
@@ -61,6 +62,7 @@ function instructorFilter(
     q: query.q,
     stages: query.stage,
     onboarding: query.onboarding,
+    instructorType: query.instructorType,
   };
 }
 
@@ -182,6 +184,20 @@ export class AdminController {
     return this.admin.setDisplayOrder(
       id,
       dto.displayOrder,
+      toActor(user, userAgent),
+    );
+  }
+
+  @Patch('instructors/:id/type')
+  setInstructorType(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: UpdateInstructorTypeDto,
+    @CurrentUser() user: SupabaseJwtPayload,
+    @Headers('user-agent') userAgent?: string,
+  ): Promise<AdminInstructorRecord> {
+    return this.admin.setInstructorType(
+      id,
+      dto.instructorType,
       toActor(user, userAgent),
     );
   }

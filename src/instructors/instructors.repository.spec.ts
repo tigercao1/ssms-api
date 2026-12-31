@@ -138,22 +138,28 @@ describe('SupabaseInstructorsRepository', () => {
     const { repo, fake } = makeRepo();
     fake.next = { data: { id: 'inst-3' }, error: null };
     await expect(
-      repo.insertPending('auth-3', 'a@b.com', NO_NAMES),
+      repo.insertPending('auth-3', 'a@b.com', NO_NAMES, 'affiliated'),
     ).resolves.toEqual({ id: 'inst-3' });
   });
 
   it('insertPending stores the sign-up names and display name', async () => {
     const { repo, fake } = makeRepo();
     fake.next = { data: { id: 'inst-3' }, error: null };
-    await repo.insertPending('auth-3', 'a@b.com', {
-      firstName: 'Jane',
-      lastName: 'Doe',
-      displayNameEn: 'JJ',
-    });
+    await repo.insertPending(
+      'auth-3',
+      'a@b.com',
+      {
+        firstName: 'Jane',
+        lastName: 'Doe',
+        displayNameEn: 'JJ',
+      },
+      'non_affiliated',
+    );
     expect(fake.builders[0].inserts).toEqual([
       {
         auth_user_id: 'auth-3',
         email: 'a@b.com',
+        instructor_type: 'non_affiliated',
         first_name: 'Jane',
         last_name: 'Doe',
         display_name_en: 'JJ',
@@ -164,11 +170,12 @@ describe('SupabaseInstructorsRepository', () => {
   it('insertPending leaves the display name to its default when absent', async () => {
     const { repo, fake } = makeRepo();
     fake.next = { data: { id: 'inst-3' }, error: null };
-    await repo.insertPending('auth-3', 'a@b.com', NO_NAMES);
+    await repo.insertPending('auth-3', 'a@b.com', NO_NAMES, 'affiliated');
     expect(fake.builders[0].inserts).toEqual([
       {
         auth_user_id: 'auth-3',
         email: 'a@b.com',
+        instructor_type: 'affiliated',
         first_name: null,
         last_name: null,
       },
@@ -179,7 +186,7 @@ describe('SupabaseInstructorsRepository', () => {
     const { repo, fake } = makeRepo();
     fake.next = { data: null, error: { code: '23505', message: 'dup' } };
     await expect(
-      repo.insertPending('auth-3', 'a@b.com', NO_NAMES),
+      repo.insertPending('auth-3', 'a@b.com', NO_NAMES, 'affiliated'),
     ).resolves.toBeNull();
   });
 
@@ -187,7 +194,7 @@ describe('SupabaseInstructorsRepository', () => {
     const { repo, fake } = makeRepo();
     fake.next = { data: null, error: { code: '23502', message: 'notnull' } };
     await expect(
-      repo.insertPending('auth-3', 'a@b.com', NO_NAMES),
+      repo.insertPending('auth-3', 'a@b.com', NO_NAMES, 'affiliated'),
     ).rejects.toBeInstanceOf(InternalServerErrorException);
   });
 

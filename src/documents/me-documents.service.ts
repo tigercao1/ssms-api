@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { isNonAffiliated } from '../instructors/instructor-type';
 import { SeasonsService } from '../seasons/seasons.service';
 import {
   certificationKey,
@@ -15,6 +16,7 @@ import { DocumentAssignmentsRepository } from './document-assignments.repository
 import { DocumentSubjectsRepository } from './document-subjects.repository';
 import { DocumentTemplatesRepository } from './document-templates.repository';
 import type {
+  BasicsSource,
   CertificationChecklistItem,
   CertificationUploadRow,
   Checklist,
@@ -25,6 +27,7 @@ import type {
   DocumentInstructorRow,
   DocumentTemplateRow,
   InstructorCertificationRow,
+  MissingBasic,
   OnboardingLockReason,
 } from './documents.types';
 import { signerLanguages } from './template-versions';
@@ -65,6 +68,40 @@ export function isOnboardingComplete(items: readonly ChecklistItem[]): boolean {
     item.type === 'certification'
       ? isCertificationSatisfied(item.state)
       : isDocumentItemDone(item),
+  );
+}
+
+export function missingBasics(
+  instructor: BasicsSource,
+  items: readonly ChecklistItem[],
+): MissingBasic[] {
+  if (!isNonAffiliated(instructor)) {
+    return [];
+  }
+  const missing: MissingBasic[] = [];
+  if (!instructor.first_name?.trim() || !instructor.last_name?.trim()) {
+    missing.push('legalName');
+  }
+  if (!instructor.date_of_birth) {
+    missing.push('dateOfBirth');
+  }
+  if (
+    !items.some(
+      (item) =>
+        item.type === 'certification' && isCertificationSatisfied(item.state),
+    )
+  ) {
+    missing.push('membershipCard');
+  }
+  return missing;
+}
+
+export function isOnboardingCompleteFor(
+  instructor: BasicsSource,
+  items: readonly ChecklistItem[],
+): boolean {
+  return (
+    missingBasics(instructor, items).length === 0 && isOnboardingComplete(items)
   );
 }
 
@@ -231,8 +268,8 @@ export class MeDocumentsService {
    * one item per `live` template published to `all` for the season, without
    * an assignment, and the certification items without their upload id.
    * A rejected or deactivated instructor gets that `lockReason` and no items.
-   * `complete` is {@link isOnboardingComplete} of the items, and `false` while
-   * locked.
+   * `complete` is {@link isOnboardingCompleteFor} the instructor and the items,
+   * and `false` while locked.
    */
   async checklist(
     authUserId: string,
@@ -240,18 +277,6 @@ export class MeDocumentsService {
   ): Promise<Checklist> {
     const instructor = await this.instructorFor(authUserId);
     const lock = lockFor(instructor);
-    if (
-      lock?.reason === REJECTED_REASON ||
-      lock?.reason === DEACTIVATED_REASON
-    ) {
-      return {
-        season: await this.currentSeason([]),
-        locked: true,
-        lockReason: lock.reason,
-        complete: false,
-        items: [],
-      };
-    }
     const locked = lock !== null;
     const [certifications, uploads] = await Promise.all([
       this.subjects.listCertifications(instructor.id),
@@ -263,6 +288,20 @@ export class MeDocumentsService {
       today,
       locked,
     );
+    const basics = missingBasics(instructor, certificationItems);
+    if (
+      lock?.reason === REJECTED_REASON ||
+      lock?.reason === DEACTIVATED_REASON
+    ) {
+      return {
+        season: await this.currentSeason([]),
+        locked: true,
+        lockReason: lock.reason,
+        complete: false,
+        missingBasics: basics,
+        items: [],
+      };
+    }
     if (locked) {
       const season = await this.currentSeason([]);
       const published = await this.templates.listLiveForAll(
@@ -274,6 +313,7 @@ export class MeDocumentsService {
         locked: true,
         lockReason: PENDING_APPROVAL_REASON,
         complete: false,
+        missingBasics: basics,
         items: [...published.map(toPreviewItem), ...certificationItems],
       };
     }
@@ -283,35 +323,40 @@ export class MeDocumentsService {
       season,
       locked: false,
       lockReason: null,
-      complete: isOnboardingComplete(items),
+      complete: basics.length === 0 && isOnboardingComplete(items),
+      missingBasics: basics,
       items,
     };
   }
 
   async onboardingComplete(
-    instructorId: string,
+    instructor: { id: string } & BasicsSource,
     today = torontoToday(),
   ): Promise<boolean> {
     const [{ documents }, certifications, uploads] = await Promise.all([
-      this.currentDocuments(instructorId),
-      this.subjects.listCertifications(instructorId),
-      this.subjects.listCertificationUploads(instructorId),
+      this.currentDocuments(instructor.id),
+      this.subjects.listCertifications(instructor.id),
+      this.subjects.listCertificationUploads(instructor.id),
     ]);
-    return isOnboardingComplete([
+    return isOnboardingCompleteFor(instructor, [
       ...documents,
       ...toCertificationItems(certifications, uploads, today, false),
     ]);
   }
 
   async onboardingLockFor(
-    instructor: { id: string; approval_status: string; is_active: boolean },
+    instructor: {
+      id: string;
+      approval_status: string;
+      is_active: boolean;
+    } & BasicsSource,
     today = torontoToday(),
   ): Promise<OnboardingLockReason | null> {
     const approvalLock = lockFor(instructor);
     if (approvalLock) {
       return approvalLock.reason;
     }
-    const complete = await this.onboardingComplete(instructor.id, today);
+    const complete = await this.onboardingComplete(instructor, today);
     return complete ? null : 'onboarding_incomplete';
   }
 

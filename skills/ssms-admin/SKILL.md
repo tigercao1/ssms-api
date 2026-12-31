@@ -106,7 +106,9 @@ Stop and ask, showing the exact method, path, body and what it affects (names an
 - deletes anything (`DELETE`), archives, voids or marks unpaid;
 - deactivates, rejects or otherwise removes access for an instructor or user;
 - sends email or reminders to more than one person, or starts any bulk job;
-- publishes, unpublishes or goes live with anything public (pages, templates, forms, instructors on Shopify);
+- publishes, unpublishes or goes live with anything public (pages, templates, forms, instructors on Shopify),
+  including changing an instructor's type (`PATCH /admin/instructors/{id}/type`), since a non-affiliated instructor
+  is taken off Shopify;
 - changes roles, money (payroll, insurance, pay rates) or many records at once.
 
 Wait for an explicit yes for that call. A yes covers that call only, not similar later ones.

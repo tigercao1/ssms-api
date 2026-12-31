@@ -3,6 +3,10 @@ import type {
   CertTrack,
   TrainerDiscipline,
 } from '../instructors/cert-display.formatter';
+import {
+  type InstructorType,
+  isNonAffiliated,
+} from '../instructors/instructor-type';
 
 export const SSMS_INSTRUCTOR_TYPE = 'ssms_instructor';
 
@@ -13,6 +17,8 @@ export interface SyncInstructorRow {
   display_name_en: string;
   display_name_zh: string | null;
   first_name: string | null;
+  last_name: string | null;
+  date_of_birth: string | null;
   bio_en: string | null;
   bio_zh: string | null;
   profile_photo_url: string | null;
@@ -25,6 +31,7 @@ export interface SyncInstructorRow {
   display_order: number | null;
   approval_status: string;
   is_active: boolean;
+  instructor_type: InstructorType;
 }
 
 export interface SyncCertRow {
@@ -91,6 +98,10 @@ export interface ShopifyFieldInput {
   value: string;
 }
 
-export function isVisible(instructor: SyncInstructorRow): boolean {
+export function isApprovedAndActive(instructor: SyncInstructorRow): boolean {
   return instructor.approval_status === 'approved' && instructor.is_active;
+}
+
+export function isVisible(instructor: SyncInstructorRow): boolean {
+  return isApprovedAndActive(instructor) && !isNonAffiliated(instructor);
 }

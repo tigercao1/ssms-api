@@ -29,7 +29,11 @@ import { DocumentSubjectsRepository } from '../documents/document-subjects.repos
 import { DocumentTemplatesRepository } from '../documents/document-templates.repository';
 import { MeDocumentsService } from '../documents/me-documents.service';
 import { MeLessonsController } from './me-lessons.controller';
-import { MeLessonsService, type MyLessonsResponse } from './me-lessons.service';
+import {
+  LESSONS_NOT_FOR_NON_AFFILIATED,
+  MeLessonsService,
+  type MyLessonsResponse,
+} from './me-lessons.service';
 import { addDays } from './payroll-time';
 import { type ApprovalStatus, PayrollRepository } from './payroll.repository';
 import { PAYROLL_CLOCK, PayrollService } from './payroll.service';
@@ -188,6 +192,20 @@ describe('GET /me/lessons', () => {
         ]);
       },
     );
+
+    it('refuses a non-affiliated instructor with 403 non_affiliated', async () => {
+      ctx = await build();
+      ctx.repo.instructorUsers.get(INSTRUCTOR_USER_ID)!.instructor_type =
+        'non_affiliated';
+      const res = await http()
+        .get('/me/lessons')
+        .set('Authorization', INSTRUCTOR_AUTH)
+        .expect(403);
+      expect(res.body).toMatchObject({
+        message: LESSONS_NOT_FOR_NON_AFFILIATED,
+        reason: 'non_affiliated',
+      });
+    });
 
     it('keeps the deactivated lock ahead of onboarding', async () => {
       ctx = await build();

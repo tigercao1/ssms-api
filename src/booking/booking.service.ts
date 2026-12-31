@@ -11,6 +11,7 @@ import { AuditService } from '../audit/audit.service';
 import { AUDIT_ACTIONS, type AuditActor } from '../audit/audit.types';
 import { DatabaseError, PG_FOREIGN_KEY_VIOLATION } from '../database/db-result';
 import { GoogleApiError } from '../google/google.errors';
+import { isNonAffiliated } from '../instructors/instructor-type';
 import type { FreeBusyResult } from '../google/google.types';
 import type { ClassRow } from '../lessons/classes.repository';
 import { type Interval, overlapsAny } from './availability.service';
@@ -223,7 +224,7 @@ export class BookingService {
     if (dto.locationId && !location) {
       throw new BadRequestException(LOCATION_NOT_FOUND);
     }
-    if (!past && !isBookable(instructor)) {
+    if (isNonAffiliated(instructor) || (!past && !isBookable(instructor))) {
       throw new BadRequestException(INSTRUCTOR_NOT_BOOKABLE);
     }
     const occurrences = weekly(
@@ -328,8 +329,11 @@ export class BookingService {
         throw new BadRequestException(LESSON_TYPE_NOT_FOUND);
       }
     }
-    if (instructorChanged) {
-      await this.findInstructor(instructorId);
+    if (
+      instructorChanged &&
+      isNonAffiliated(await this.findInstructor(instructorId))
+    ) {
+      throw new BadRequestException(INSTRUCTOR_NOT_BOOKABLE);
     }
     const customers = dto.customerIds
       ? await this.findCustomers(dto.customerIds)

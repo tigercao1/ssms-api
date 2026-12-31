@@ -7,6 +7,7 @@ import {
   CLASSES_TABLE,
   type ClassRow,
 } from '../lessons/classes.repository';
+import type { InstructorType } from '../instructors/instructor-type';
 import type { ClassStatus, GoogleSyncStatus } from '../lessons/lessons.types';
 
 export const BOOKING_SETTINGS_TABLE = 'booking_settings';
@@ -24,7 +25,7 @@ export const CLASS_NOTICE_COLUMNS = [
   'participants:class_participants(customer_id, customer:customers(first_name, last_name, email))',
 ].join(', ');
 const INSTRUCTOR_COLUMNS =
-  'id, display_name_en, display_name_zh, approval_status, is_active';
+  'id, display_name_en, display_name_zh, approval_status, is_active, instructor_type';
 
 export interface BookingSettingsRow {
   day_start_time: string;
@@ -47,6 +48,7 @@ export interface BookingInstructorRow {
   display_name_zh: string | null;
   approval_status: string;
   is_active: boolean;
+  instructor_type: InstructorType;
 }
 
 export interface CalendarLinkRow {
@@ -284,7 +286,10 @@ export class SupabaseBookingRepository extends BookingRepository {
     if (ids) {
       query = query.in('id', ids);
     } else {
-      query = query.eq('is_active', true).eq('approval_status', 'approved');
+      query = query
+        .eq('is_active', true)
+        .eq('approval_status', 'approved')
+        .eq('instructor_type', 'affiliated');
     }
     const { data, error } = (await query
       .order('display_name_en', { ascending: true })

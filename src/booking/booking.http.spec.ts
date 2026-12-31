@@ -421,6 +421,25 @@ describe('booking admin HTTP', () => {
       );
     });
 
+    it('leaves non-affiliated instructors out of the default list and reports them when asked for', async () => {
+      ctx.repo.instructors.find((i) => i.id === BEN_ID)!.instructor_type =
+        'non_affiliated';
+      const all = await get(
+        `date=2026-12-12&lessonTypeId=${PRIVATE_1H}`,
+      ).expect(200);
+      const ids = (rows: { instructorId: string }[]) =>
+        rows.map((row) => row.instructorId);
+      expect(ids(avail(all).instructors)).not.toContain(BEN_ID);
+      expect(ids(avail(all).unavailable)).not.toContain(BEN_ID);
+      const asked = await get(
+        `date=2026-12-12&lessonTypeId=${PRIVATE_1H}&instructorIds=${BEN_ID}`,
+      ).expect(200);
+      expect(avail(asked).instructors).toEqual([]);
+      expect(avail(asked).unavailable).toEqual([
+        expect.objectContaining({ instructorId: BEN_ID, reason: 'inactive' }),
+      ]);
+    });
+
     it('offers any linked calendar that Google can write to', async () => {
       await ctx.app.close();
       ctx = await build(
@@ -1101,6 +1120,14 @@ describe('booking admin HTTP', () => {
         await post(booking(past)).expect(201);
       });
 
+      it('refuses a non-affiliated instructor', async () => {
+        ctx.repo.instructors.find((i) => i.id === AMY_ID)!.instructor_type =
+          'non_affiliated';
+        const res = await post(booking(past)).expect(400);
+        expect(err(res).message).toBe(INSTRUCTOR_NOT_BOOKABLE);
+        expect(ctx.repo.classes).toEqual([]);
+      });
+
       it('cannot repeat', async () => {
         const res = await post(
           booking({ ...past, repeat: { weekly: true, count: 2 } }),
@@ -1119,6 +1146,14 @@ describe('booking admin HTTP', () => {
     ])('rejects %j', async (overrides, message) => {
       const res = await post(booking(overrides)).expect(400);
       expect(err(res).message).toBe(message);
+      expect(ctx.repo.classes).toEqual([]);
+    });
+
+    it('rejects a non-affiliated instructor', async () => {
+      ctx.repo.instructors.find((i) => i.id === AMY_ID)!.instructor_type =
+        'non_affiliated';
+      const res = await post(booking()).expect(400);
+      expect(err(res).message).toBe(INSTRUCTOR_NOT_BOOKABLE);
       expect(ctx.repo.classes).toEqual([]);
     });
 
@@ -1627,6 +1662,15 @@ describe('booking admin HTTP', () => {
         NOTHING_TO_UPDATE,
       );
       await patch(CLASS_A, { status: 'completed' }).expect(400);
+    });
+
+    it('refuses to move a lesson to a non-affiliated instructor', async () => {
+      withEvent();
+      ctx.repo.instructors.find((i) => i.id === BEN_ID)!.instructor_type =
+        'non_affiliated';
+      const res = await patch(CLASS_A, { instructorId: BEN_ID }).expect(400);
+      expect(err(res).message).toBe(INSTRUCTOR_NOT_BOOKABLE);
+      expect(ctx.repo.classes[0].instructor_id).toBe(AMY_ID);
     });
 
     it('rejects unknown references', async () => {

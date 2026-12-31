@@ -112,6 +112,7 @@ PATCH /admin/instructors/:id/approval
 PATCH /admin/instructors/:id/display-order
 PATCH /admin/instructors/:id/email
 PATCH /admin/instructors/:id/google-calendar
+PATCH /admin/instructors/:id/type
 PATCH /admin/lesson-types/:id
 PATCH /admin/pages/:id
 PATCH /admin/pay-rates/:id

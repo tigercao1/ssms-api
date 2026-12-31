@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { GoogleError, GoogleNotConnectedError } from '../google/google.errors';
 import type { CalendarFreeBusy } from '../google/google.types';
+import { isNonAffiliated } from '../instructors/instructor-type';
 import {
   BOOKING_CLOCK,
   type BookingClock,
@@ -211,7 +212,11 @@ export class AvailabilityService {
     const unavailable: UnavailableInstructor[] = [];
     const bookable: Candidate[] = [];
     for (const instructor of instructors) {
-      if (!instructor.is_active || instructor.approval_status !== 'approved') {
+      if (
+        !instructor.is_active ||
+        instructor.approval_status !== 'approved' ||
+        isNonAffiliated(instructor)
+      ) {
         unavailable.push(unavailableFor('inactive')(instructor));
       } else {
         bookable.push({

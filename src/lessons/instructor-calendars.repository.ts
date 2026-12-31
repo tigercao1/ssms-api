@@ -65,6 +65,7 @@ export class SupabaseInstructorCalendarsRepository extends InstructorCalendarsRe
     const { data, error } = (await this.supabase
       .from('instructors')
       .select(INSTRUCTOR_COLUMNS)
+      .eq('instructor_type', 'affiliated')
       .order('display_name_en', { ascending: true })
       .order('id', { ascending: true })) as DbResult<CalendarInstructorRow[]>;
     check(error, 'list instructors');

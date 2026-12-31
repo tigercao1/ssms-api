@@ -703,8 +703,10 @@ export class InMemoryDocumentSubjectsRepository extends DocumentSubjectsReposito
       first_name: null,
       last_name: null,
       display_name_en: 'Eddie',
+      date_of_birth: null,
       approval_status: 'approved',
       is_active: true,
+      instructor_type: 'affiliated',
       preferred_language: 'en',
       ...overrides,
     };

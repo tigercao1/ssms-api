@@ -925,6 +925,7 @@ describe('document publishing HTTP', () => {
         locked: true,
         lockReason: 'pending_approval',
         complete: false,
+        missingBasics: [],
         items: [
           {
             type: 'document',
@@ -979,6 +980,7 @@ describe('document publishing HTTP', () => {
         locked: true,
         lockReason: 'rejected',
         complete: false,
+        missingBasics: [],
         items: [],
       });
       const row = ctx.assignments.seed({
@@ -1013,6 +1015,7 @@ describe('document publishing HTTP', () => {
           locked: true,
           lockReason: 'deactivated',
           complete: false,
+          missingBasics: [],
           items: [],
         });
         const row = ctx.assignments.seed({
@@ -1046,6 +1049,7 @@ describe('document publishing HTTP', () => {
         locked: true,
         lockReason: 'pending_approval',
         complete: false,
+        missingBasics: [],
         items: [],
       });
       ctx.templates.seed({

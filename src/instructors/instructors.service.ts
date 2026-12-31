@@ -23,6 +23,7 @@ import {
 } from './instructors.types';
 import { UpdateInstructorProfileDto } from './dto/update-instructor-profile.dto';
 import { UpdateOwnInstructorProfileDto } from './dto/update-own-instructor-profile.dto';
+import { instructorTypeFromMetadata } from './instructor-type';
 import { legalNameOf } from './legal-name';
 import { signupNamesFromMetadata } from './signup-names';
 import { TRANSLATION_QUEUE } from './translation-queue.port';
@@ -99,6 +100,7 @@ export class InstructorsService {
       authUserId,
       email,
       signupNamesFromMetadata(userMetadata),
+      instructorTypeFromMetadata(userMetadata),
     );
     if (created) {
       void this.notifyAdminsOfPending(created);
@@ -344,6 +346,7 @@ export class InstructorsService {
       preferredLanguage: row.preferred_language,
       approvalStatus: row.approval_status,
       isActive: row.is_active,
+      instructorType: row.instructor_type,
       profilePhotoUrl: row.profile_photo_url,
       photo2Url: row.photo_2_url,
       photo3Url: row.photo_3_url,

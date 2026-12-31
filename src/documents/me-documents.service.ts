@@ -71,6 +71,12 @@ export function isOnboardingComplete(items: readonly ChecklistItem[]): boolean {
   );
 }
 
+const INVISIBLE = /[\s\p{Default_Ignorable_Code_Point}]/gu;
+
+function hasVisibleText(value: string | null | undefined): boolean {
+  return (value ?? '').replace(INVISIBLE, '') !== '';
+}
+
 export function missingBasics(
   instructor: BasicsSource,
   items: readonly ChecklistItem[],
@@ -79,7 +85,10 @@ export function missingBasics(
     return [];
   }
   const missing: MissingBasic[] = [];
-  if (!instructor.first_name?.trim() || !instructor.last_name?.trim()) {
+  if (
+    !hasVisibleText(instructor.first_name) ||
+    !hasVisibleText(instructor.last_name)
+  ) {
     missing.push('legalName');
   }
   if (!instructor.date_of_birth) {

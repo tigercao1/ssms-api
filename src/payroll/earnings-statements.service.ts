@@ -9,6 +9,7 @@ import {
 import {
   EmploymentLetterService,
   type EmploymentLetterState,
+  notEligible,
   ONBOARDING_INCOMPLETE,
 } from '../documents/employment-letter.service';
 import { documentReference } from '../documents/letterhead';
@@ -28,6 +29,8 @@ export const EARNINGS_STATEMENTS_DISABLED =
   'Earnings statements are not available yet';
 export const EARNINGS_STATEMENTS_NOT_ELIGIBLE =
   'Earnings statements are only available to approved, active instructors';
+export const EARNINGS_STATEMENTS_NOT_FOR_NON_AFFILIATED =
+  'Earnings statements are only for instructors who teach for the school';
 export const EARNINGS_STATEMENTS_LEGAL_NAME_REQUIRED =
   'Add your legal first and last name to your profile to get an earnings statement';
 export const STATEMENT_PERIOD_NOT_FOUND =
@@ -101,7 +104,11 @@ export class EarningsStatementsService {
       case 'disabled':
         throw new NotFoundException(EARNINGS_STATEMENTS_DISABLED);
       case 'not_eligible':
-        throw new ForbiddenException(EARNINGS_STATEMENTS_NOT_ELIGIBLE);
+        throw notEligible(
+          eligibility.nonAffiliated,
+          EARNINGS_STATEMENTS_NOT_FOR_NON_AFFILIATED,
+          EARNINGS_STATEMENTS_NOT_ELIGIBLE,
+        );
       case 'onboarding_incomplete':
         throw new ForbiddenException(ONBOARDING_INCOMPLETE);
       case 'legal_name_missing':

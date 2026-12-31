@@ -308,6 +308,7 @@ export class MeDocumentsService {
       const published = await this.templates.listLiveForAll(
         'instructor',
         season,
+        instructor.instructor_type,
       );
       return {
         season,

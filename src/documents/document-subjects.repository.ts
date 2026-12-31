@@ -7,6 +7,7 @@ import type {
   CertificationUploadRow,
   DocumentInstructorRow,
   InstructorCertificationRow,
+  TemplateAssignGroup,
 } from './documents.types';
 
 export const DOCUMENT_INSTRUCTOR_COLUMNS =
@@ -28,12 +29,18 @@ export abstract class DocumentSubjectsRepository {
     authUserId: string,
   ): Promise<DocumentInstructorRow | null>;
   abstract findInstructor(id: string): Promise<DocumentInstructorRow | null>;
-  /** Ids of every approved, active instructor. */
-  abstract listActiveApprovedInstructorIds(): Promise<string[]>;
-  /** How many instructors are approved and active. */
-  abstract countActiveApprovedInstructors(): Promise<number>;
-  /** How many instructors are waiting for approval. */
-  abstract countPendingInstructors(): Promise<number>;
+  /** Ids of every approved, active instructor in the group. */
+  abstract listActiveApprovedInstructorIds(
+    group?: TemplateAssignGroup,
+  ): Promise<string[]>;
+  /** How many instructors in the group are approved and active. */
+  abstract countActiveApprovedInstructors(
+    group?: TemplateAssignGroup,
+  ): Promise<number>;
+  /** How many instructors in the group are waiting for approval. */
+  abstract countPendingInstructors(
+    group?: TemplateAssignGroup,
+  ): Promise<number>;
   /** The subset of `ids` that are instructors. */
   abstract existingInstructorIds(ids: string[]): Promise<Set<string>>;
   /** The instructor's `instructor_certifications` rows, by org then track. */
@@ -79,31 +86,49 @@ export class SupabaseDocumentSubjectsRepository extends DocumentSubjectsReposito
     return data ?? null;
   }
 
-  async listActiveApprovedInstructorIds(): Promise<string[]> {
-    const { data, error } = (await this.supabase
+  async listActiveApprovedInstructorIds(
+    group: TemplateAssignGroup = 'everyone',
+  ): Promise<string[]> {
+    let query = this.supabase
       .from('instructors')
       .select('id')
       .eq('approval_status', 'approved')
-      .eq('is_active', true)) as DbResult<{ id: string }[]>;
+      .eq('is_active', true);
+    if (group !== 'everyone') {
+      query = query.eq('instructor_type', group);
+    }
+    const { data, error } = (await query) as DbResult<{ id: string }[]>;
     check(error, 'list active instructors');
     return (data ?? []).map((row) => row.id);
   }
 
-  async countActiveApprovedInstructors(): Promise<number> {
-    const { count, error } = await this.supabase
+  async countActiveApprovedInstructors(
+    group: TemplateAssignGroup = 'everyone',
+  ): Promise<number> {
+    let query = this.supabase
       .from('instructors')
       .select('id', { count: 'exact', head: true })
       .eq('approval_status', 'approved')
       .eq('is_active', true);
+    if (group !== 'everyone') {
+      query = query.eq('instructor_type', group);
+    }
+    const { count, error } = await query;
     check(error, 'count active instructors');
     return count ?? 0;
   }
 
-  async countPendingInstructors(): Promise<number> {
-    const { count, error } = await this.supabase
+  async countPendingInstructors(
+    group: TemplateAssignGroup = 'everyone',
+  ): Promise<number> {
+    let query = this.supabase
       .from('instructors')
       .select('id', { count: 'exact', head: true })
       .eq('approval_status', 'pending');
+    if (group !== 'everyone') {
+      query = query.eq('instructor_type', group);
+    }
+    const { count, error } = await query;
     check(error, 'count pending instructors');
     return count ?? 0;
   }

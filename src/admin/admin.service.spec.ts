@@ -306,9 +306,10 @@ describe('AdminService', () => {
           }) as unknown,
         }),
       );
-      expect(onboarding.assignPublished).toHaveBeenCalledWith('id', {
-        approved: true,
-      });
+      expect(onboarding.assignPublished).toHaveBeenCalledWith(
+        'id',
+        expect.objectContaining({ approved: true }),
+      );
     });
 
     it.each(['approved', 'rejected'] as const)(
@@ -346,9 +347,10 @@ describe('AdminService', () => {
       const result = await service.setApprovalStatus('id', 'approved');
 
       expect(result.approvalStatus).toBe('approved');
-      expect(onboarding.assignPublished).toHaveBeenCalledWith('id', {
-        approved: true,
-      });
+      expect(onboarding.assignPublished).toHaveBeenCalledWith(
+        'id',
+        expect.objectContaining({ approved: true }),
+      );
       expect(mailer.send).not.toHaveBeenCalled();
     });
 
@@ -470,9 +472,10 @@ describe('AdminService', () => {
           metadata: { from: 'rejected', to: 'approved', reason: null },
         }),
       );
-      expect(onboarding.assignPublished).toHaveBeenCalledWith('id', {
-        approved: true,
-      });
+      expect(onboarding.assignPublished).toHaveBeenCalledWith(
+        'id',
+        expect.objectContaining({ approved: true }),
+      );
       expect(mailer.send).toHaveBeenCalledTimes(1);
       expect(mailer.send).toHaveBeenCalledWith(
         expect.objectContaining({ template: 'approved' }),
@@ -620,7 +623,7 @@ describe('AdminService', () => {
       });
 
       expect(onboarding.assignPublished).toHaveBeenCalledTimes(1);
-      expect(onboarding.assignPublished).toHaveBeenCalledWith('id');
+      expect(onboarding.assignPublished).toHaveBeenCalledWith('id', {});
       expect(mailer.send).toHaveBeenCalledTimes(1);
       expect(mailer.send).toHaveBeenCalledWith(
         expect.objectContaining({ template: 'reactivated' }),

@@ -12,16 +12,17 @@ import { hasCode, PG_FOREIGN_KEY_VIOLATION } from '../database/db-result';
 import { DocumentAssignmentsRepository } from './document-assignments.repository';
 import { DocumentSubjectsRepository } from './document-subjects.repository';
 import { DocumentTemplatesRepository } from './document-templates.repository';
-import type {
-  ConfirmedTemplate,
-  DocumentLanguage,
-  DocumentTemplateRow,
-  DocumentTemplateWrite,
-  Template,
-  TemplateCounts,
-  TemplateField,
-  TemplateSummary,
-  UploadUrl,
+import {
+  audienceGroup,
+  type ConfirmedTemplate,
+  type DocumentLanguage,
+  type DocumentTemplateRow,
+  type DocumentTemplateWrite,
+  type Template,
+  type TemplateCounts,
+  type TemplateField,
+  type TemplateSummary,
+  type UploadUrl,
 } from './documents.types';
 import {
   NO_TEMPLATE_COUNTS,
@@ -494,9 +495,18 @@ export class DocumentTemplatesService {
   private async counts(rows: DocumentTemplateRow[]): Promise<TemplateCounts[]> {
     const counted = (row: DocumentTemplateRow) =>
       row.status !== 'draft' && row.season !== null;
-    const [stats, approvedCount] = await Promise.all([
+    const groups = [...new Set(rows.filter(counted).map(audienceGroup))];
+    const [stats, groupSizes] = await Promise.all([
       this.assignments.templateStats(rows.map((row) => row.id)),
-      rows.some(counted) ? this.subjects.countActiveApprovedInstructors() : 0,
+      Promise.all(
+        groups.map(
+          async (group) =>
+            [
+              group,
+              await this.subjects.countActiveApprovedInstructors(group),
+            ] as const,
+        ),
+      ).then((sizes) => new Map(sizes)),
     ]);
     return rows.map((row) => {
       const s = stats.get(row.id);
@@ -508,7 +518,7 @@ export class DocumentTemplatesService {
             completedCount: s.completedCount,
             approvedAssignedCount: s.approvedAssignedCount,
             approvedCompletedCount: s.approvedCompletedCount,
-            approvedCount,
+            approvedCount: groupSizes.get(audienceGroup(row)) ?? 0,
           }
         : { ...NO_TEMPLATE_COUNTS, hasCompletedAssignments };
     });

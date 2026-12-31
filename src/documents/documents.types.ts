@@ -32,6 +32,28 @@ export type DocumentLanguage = (typeof DOCUMENT_LANGUAGES)[number];
 export const TEMPLATE_ASSIGN_TO = ['all', 'selected'] as const;
 export type TemplateAssignTo = (typeof TEMPLATE_ASSIGN_TO)[number];
 
+export const TEMPLATE_ASSIGN_GROUPS = [
+  'everyone',
+  'affiliated',
+  'non_affiliated',
+] as const;
+export type TemplateAssignGroup = (typeof TEMPLATE_ASSIGN_GROUPS)[number];
+export const DEFAULT_ASSIGN_GROUP: TemplateAssignGroup = 'affiliated';
+
+export function groupIncludes(
+  group: TemplateAssignGroup,
+  instructorType: InstructorType,
+): boolean {
+  return group === 'everyone' || group === instructorType;
+}
+
+export function audienceGroup(template: {
+  assign_to: TemplateAssignTo | null;
+  assign_group: TemplateAssignGroup;
+}): TemplateAssignGroup {
+  return template.assign_to === 'all' ? template.assign_group : 'everyone';
+}
+
 export const FIELD_TYPES = [
   'signature',
   'initials',
@@ -107,6 +129,7 @@ export interface DocumentTemplateRow {
   required: boolean;
   status: TemplateStatus;
   assign_to: TemplateAssignTo | null;
+  assign_group: TemplateAssignGroup;
   season: string | null;
   published_at: string | null;
   published_by: string | null;
@@ -278,6 +301,7 @@ export interface TemplateSummary {
   required: boolean;
   status: TemplateStatus;
   assignTo: TemplateAssignTo | null;
+  assignGroup: TemplateAssignGroup;
   season: string | null;
   publishedAt: string | null;
   hasCompletedAssignments: boolean;
@@ -410,6 +434,20 @@ export interface CertificationFileUrl {
 export interface AssignmentResult {
   created: number;
   skipped: number;
+}
+
+export interface GroupSyncChange {
+  change: 'archived' | 'created';
+  assignmentId: string;
+  templateId: string;
+  season: string | null;
+}
+
+export interface ArchivedOutsideGroup {
+  assignmentId: string;
+  subjectId: string;
+  season: string | null;
+  previousStatus: AssignmentStatus;
 }
 
 /** `GET /admin/documents/templates/:id/publish-preview`. */

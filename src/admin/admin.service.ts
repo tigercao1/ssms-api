@@ -353,6 +353,7 @@ export class AdminService {
     if (status === 'approved') {
       const assigned = await this.onboarding.assignPublished(id, {
         approved: true,
+        actor,
       });
       if (!assigned?.created) {
         this.notifyInstructor(updated, 'approved', {
@@ -406,7 +407,7 @@ export class AdminService {
         loginUrl: this.mailer.portalLink('/login'),
       });
       if (updated.approval_status === 'approved') {
-        await this.onboarding.assignPublished(id);
+        await this.onboarding.assignPublished(id, { actor });
       }
     }
 
@@ -418,7 +419,9 @@ export class AdminService {
    * the current type is a no-op without audit. Switching to `non_affiliated`
    * is refused with 409 `upcoming_classes` while they have a scheduled class
    * that has not ended. The row update queues the Shopify sync, which takes a
-   * non-affiliated instructor off the storefront.
+   * non-affiliated instructor off the storefront; their group documents are
+   * then synced to the new type (open assignments of the old group archived,
+   * the new group's live documents assigned when approved).
    */
   async setInstructorType(
     id: string,
@@ -463,6 +466,7 @@ export class AdminService {
       targetId: id,
       metadata: { from: current.instructor_type, to: instructorType },
     });
+    await this.onboarding.assignPublished(id, { actor });
 
     return this.toRecord(updated);
   }

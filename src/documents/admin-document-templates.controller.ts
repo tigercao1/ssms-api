@@ -192,7 +192,7 @@ export class AdminDocumentTemplatesController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Query() query: PublishPreviewQueryDto,
   ): Promise<PublishPreview> {
-    return this.publishing.preview(id, query.season);
+    return this.publishing.preview(id, query.season, query.assignGroup);
   }
 
   @Post(':id/publish')

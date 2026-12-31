@@ -30,7 +30,9 @@ import {
   FIELD_TYPES,
   type FieldPrefill,
   type FieldType,
+  TEMPLATE_ASSIGN_GROUPS,
   TEMPLATE_ASSIGN_TO,
+  type TemplateAssignGroup,
   type TemplateAssignTo,
 } from '../documents.types';
 import { MAX_ASSIGN_INSTRUCTORS, SEASON_MAX_LENGTH } from './assignment.dto';
@@ -206,6 +208,10 @@ export class PublishTemplateDto {
   assignTo!: TemplateAssignTo;
 
   @IsOptional()
+  @IsIn(TEMPLATE_ASSIGN_GROUPS)
+  assignGroup?: TemplateAssignGroup;
+
+  @IsOptional()
   @Transform(trim)
   @IsString()
   @IsNotEmpty()
@@ -222,9 +228,17 @@ export class PublishTemplateDto {
 export class ChangeAudienceDto {
   @IsIn(TEMPLATE_ASSIGN_TO)
   assignTo!: TemplateAssignTo;
+
+  @IsOptional()
+  @IsIn(TEMPLATE_ASSIGN_GROUPS)
+  assignGroup?: TemplateAssignGroup;
 }
 
 export class PublishPreviewQueryDto {
+  @IsOptional()
+  @IsIn(TEMPLATE_ASSIGN_GROUPS)
+  assignGroup?: TemplateAssignGroup;
+
   @IsOptional()
   @Transform(trim)
   @IsString()

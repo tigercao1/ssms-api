@@ -1,25 +1,30 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { DocumentAssignmentsService } from './document-assignments.service';
+import { AuditService } from '../audit/audit.service';
+import { AUDIT_ACTIONS, type AuditActor } from '../audit/audit.types';
+import { DocumentAssignmentsRepository } from './document-assignments.repository';
 import { DocumentNotificationsService } from './document-notifications.service';
 import { DocumentSubjectsRepository } from './document-subjects.repository';
 import { DocumentTemplatesRepository } from './document-templates.repository';
-import type {
-  AssignmentResult,
-  DocumentInstructorRow,
-  DocumentTemplateRow,
-} from './documents.types';
+import type { AssignmentResult, GroupSyncChange } from './documents.types';
 
 export interface AssignPublishedOptions {
   /** Open the email with the approval (admin approval only). */
   approved?: boolean;
+  /** Who caused it, for the audit of archived assignments; the system otherwise. */
+  actor?: AuditActor;
 }
 
 /**
- * Assigns every `live` template published to `all` instructors, each for its
- * own season, to one approved instructor (on admin approval, or on activation
- * of an already-approved instructor), then emails one `documents.assigned`
- * listing the newly assigned documents. Instructors who are not approved get
- * nothing. Existing assignments are skipped, so repeating it is safe.
+ * Brings one instructor's group documents in line with their type and
+ * approval (on admin approval, on activation of an already-approved
+ * instructor, and on a type change): open assignments of documents published
+ * to a group that no longer includes them are archived, and every `live`
+ * template published to a group that includes them is assigned, each for its
+ * own season, followed by one `documents.assigned` email listing the newly
+ * assigned documents. Instructors who are not approved get nothing new.
+ * Existing and completed assignments, and documents published to selected
+ * people, are kept, so repeating it is safe. The database does both under a
+ * lock on the instructor row, after re-reading their type.
  *
  * Never throws: activation and approval must succeed even when this fails,
  * so failures are logged and resolve to `null`.
@@ -31,29 +36,21 @@ export class DocumentOnboardingService {
   constructor(
     private readonly templates: DocumentTemplatesRepository,
     private readonly subjects: DocumentSubjectsRepository,
-    private readonly assignments: DocumentAssignmentsService,
+    private readonly assignmentRows: DocumentAssignmentsRepository,
     private readonly notifications: DocumentNotificationsService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
-   * Assigns the published templates. `approved: true` opens the email with
-   * the approval. Resolves to the counts, or `null` when the instructor is
-   * missing or not approved, or the lookup failed.
+   * Syncs the instructor's group documents. `approved: true` opens the email
+   * with the approval. Resolves to the counts, or `null` when the instructor
+   * is missing or not approved, or the sync failed.
    */
   async assignPublished(
     instructorId: string,
     options: AssignPublishedOptions = {},
   ): Promise<AssignmentResult | null> {
-    return this.guard(instructorId, async () => {
-      const instructor = await this.subjects.findInstructor(instructorId);
-      if (!instructor) {
-        this.logger.warn(
-          `Instructor ${instructorId} not found; no documents assigned.`,
-        );
-        return null;
-      }
-      return this.assignTo(instructor, options);
-    });
+    return this.guard(instructorId, () => this.sync(instructorId, options));
   }
 
   /** {@link assignPublished} for the instructor whose `auth_user_id` is `authUserId`. */
@@ -70,42 +67,43 @@ export class DocumentOnboardingService {
         );
         return null;
       }
-      return this.assignTo(instructor, options);
+      return this.sync(instructor.id, options);
     });
   }
 
-  private async assignTo(
-    instructor: DocumentInstructorRow,
+  private async sync(
+    instructorId: string,
     options: AssignPublishedOptions,
   ): Promise<AssignmentResult | null> {
+    const changes = await this.assignmentRows.syncInstructorGroup(instructorId);
+    const instructor = await this.subjects.findInstructor(instructorId);
+    if (!instructor) {
+      this.logger.warn(
+        `Instructor ${instructorId} not found; no documents assigned.`,
+      );
+      return null;
+    }
+    for (const change of changes) {
+      if (change.change === 'archived') {
+        await this.recordArchive(instructorId, change, options.actor);
+      }
+    }
     if (instructor.approval_status !== 'approved') {
       return null;
     }
-    const published = (
-      await this.templates.listLiveForAll('instructor')
-    ).flatMap((template) =>
-      template.source_key && template.season
-        ? [{ template, season: template.season }]
-        : [],
+    const createdIds = new Set(
+      changes
+        .filter((change) => change.change === 'created')
+        .map((change) => change.templateId),
     );
-    const created: DocumentTemplateRow[] = [];
-    for (const { template, season } of published) {
-      try {
-        const outcome = await this.assignments.assignTemplateTo(
-          template.id,
-          season,
-          [instructor.id],
-        );
-        if (outcome.createdSubjectIds.includes(instructor.id)) {
-          created.push(template);
-        }
-      } catch (err) {
-        this.logger.error(
-          `Could not assign template ${template.id} to instructor ` +
-            `${instructor.id}: ${errorMessage(err)}`,
-        );
-      }
-    }
+    const published = (
+      await this.templates.listLiveForAll(
+        'instructor',
+        null,
+        instructor.instructor_type,
+      )
+    ).filter((template) => template.source_key && template.season);
+    const created = published.filter((template) => createdIds.has(template.id));
     if (created.length > 0) {
       const seasons = [...new Set(created.map((t) => t.season))];
       void this.notifications
@@ -123,9 +121,29 @@ export class DocumentOnboardingService {
         });
     }
     return {
-      created: created.length,
-      skipped: published.length - created.length,
+      created: createdIds.size,
+      skipped: Math.max(published.length - createdIds.size, 0),
     };
+  }
+
+  private async recordArchive(
+    instructorId: string,
+    change: GroupSyncChange,
+    actor: AuditActor | undefined,
+  ): Promise<void> {
+    await this.audit.record({
+      action: AUDIT_ACTIONS.documentAssignmentArchive,
+      actor: actor ? { ...actor, role: 'admin' } : { role: 'system' },
+      targetType: 'document_assignment',
+      targetId: change.assignmentId,
+      metadata: {
+        templateId: change.templateId,
+        subjectType: 'instructor',
+        subjectId: instructorId,
+        season: change.season,
+        reason: 'instructor_type',
+      },
+    });
   }
 
   private async guard(

@@ -16,11 +16,12 @@ import {
 } from './document-notifications.service';
 import { DocumentSubjectsRepository } from './document-subjects.repository';
 import { DocumentTemplatesRepository } from './document-templates.repository';
-import type {
-  Assignment,
-  AssignmentResult,
-  InstructorDocuments,
-  NewAssignmentRow,
+import {
+  type Assignment,
+  type AssignmentResult,
+  audienceGroup,
+  type InstructorDocuments,
+  type NewAssignmentRow,
 } from './documents.types';
 import { toAssignment, toCertUploads } from './documents.presenters';
 import type { CreateAssignmentsDto } from './dto/assignment.dto';
@@ -81,7 +82,9 @@ export class DocumentAssignmentsService {
     }
     await this.seasons.assertKnown(dto.season);
     const instructorIds = all
-      ? await this.subjects.listActiveApprovedInstructorIds()
+      ? await this.subjects.listActiveApprovedInstructorIds(
+          audienceGroup(template),
+        )
       : await this.knownInstructors(dto.instructorIds ?? []);
     const outcome = await this.assignTemplateTo(
       dto.templateId,

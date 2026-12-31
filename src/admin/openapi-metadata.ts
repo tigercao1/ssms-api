@@ -385,6 +385,10 @@ export default async () => {
             },
             PublishTemplateDto: {
               assignTo: { required: true, enum: ['all', 'selected'] },
+              assignGroup: {
+                required: false,
+                enum: ['affiliated', 'non_affiliated', 'everyone'],
+              },
               season: { required: false, type: () => String },
               instructorIds: {
                 required: false,
@@ -394,8 +398,16 @@ export default async () => {
             },
             ChangeAudienceDto: {
               assignTo: { required: true, enum: ['all', 'selected'] },
+              assignGroup: {
+                required: false,
+                enum: ['affiliated', 'non_affiliated', 'everyone'],
+              },
             },
             PublishPreviewQueryDto: {
+              assignGroup: {
+                required: false,
+                enum: ['affiliated', 'non_affiliated', 'everyone'],
+              },
               season: { required: false, type: () => String },
             },
           },

@@ -21,9 +21,9 @@ export interface AssignPublishedOptions {
  * to a group that no longer includes them are archived, and every `live`
  * template published to a group that includes them is assigned, each for its
  * own season, followed by one `documents.assigned` email listing the newly
- * assigned documents. Instructors who are not approved get nothing new.
- * Existing and completed assignments, and documents published to selected
- * people, are kept, so repeating it is safe. The database does both under a
+ * assigned documents. Instructors who are not approved and active get
+ * nothing new. Existing and completed assignments, and documents published
+ * to selected people, are kept, so repeating it is safe. The database does both under a
  * lock on the instructor row, after re-reading their type.
  *
  * Never throws: activation and approval must succeed even when this fails,
@@ -44,7 +44,7 @@ export class DocumentOnboardingService {
   /**
    * Syncs the instructor's group documents. `approved: true` opens the email
    * with the approval. Resolves to the counts, or `null` when the instructor
-   * is missing or not approved, or the sync failed.
+   * is missing, not approved or inactive, or the sync failed.
    */
   async assignPublished(
     instructorId: string,
@@ -88,7 +88,7 @@ export class DocumentOnboardingService {
         await this.recordArchive(instructorId, change, options.actor);
       }
     }
-    if (instructor.approval_status !== 'approved') {
+    if (instructor.approval_status !== 'approved' || !instructor.is_active) {
       return null;
     }
     const createdIds = new Set(

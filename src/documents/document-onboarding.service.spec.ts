@@ -386,6 +386,42 @@ describe('DocumentOnboardingService', () => {
       ).resolves.toBeNull();
       expect(held(ctx, rejected.id)).toEqual([['Agreement', 'archived']]);
     });
+
+    it('a type change on a deactivated instructor assigns and emails nothing, and reactivation assigns their group', async () => {
+      const ctx = groupSetup();
+      const inactive = ctx.subjects.seedInstructor({
+        is_active: false,
+        instructor_type: 'non_affiliated',
+      });
+      ctx.assignments.seed({
+        template_id: ctx.agreement.id,
+        subject_id: inactive.id,
+        season: '2026/27',
+      });
+
+      await expect(
+        ctx.service.assignPublished(inactive.id),
+      ).resolves.toBeNull();
+      await flushBackground();
+      expect(held(ctx, inactive.id)).toEqual([['Agreement', 'archived']]);
+      expect(ctx.mailer.sent).toEqual([]);
+
+      ctx.subjects.instructors.set(inactive.id, {
+        ...inactive,
+        is_active: true,
+      });
+      await expect(ctx.service.assignPublished(inactive.id)).resolves.toEqual({
+        created: 2,
+        skipped: 0,
+      });
+      await flushBackground();
+      expect(held(ctx, inactive.id)).toEqual([
+        ['Agreement', 'archived'],
+        ['Everyone', 'assigned'],
+        ['Theirs', 'assigned'],
+      ]);
+      expect(ctx.mailer.sent).toHaveLength(1);
+    });
   });
 
   it('never throws: a failed lookup or email is logged and resolves null', async () => {

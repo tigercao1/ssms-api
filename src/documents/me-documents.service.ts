@@ -3,7 +3,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { isNonAffiliated } from '../instructors/instructor-type';
+import {
+  type InstructorType,
+  isNonAffiliated,
+} from '../instructors/instructor-type';
 import { SeasonsService } from '../seasons/seasons.service';
 import {
   certificationKey,
@@ -30,6 +33,7 @@ import type {
   MissingBasic,
   OnboardingLockReason,
 } from './documents.types';
+import { audienceGroup, groupIncludes } from './documents.types';
 import { signerLanguages } from './template-versions';
 
 export const INSTRUCTOR_PROFILE_NOT_FOUND = 'Instructor profile not found';
@@ -42,6 +46,8 @@ export const REJECTED_REASON: ChecklistLockReason = 'rejected';
 export const DEACTIVATED =
   'Your account is inactive, so onboarding documents and uploads are not available';
 export const DEACTIVATED_REASON: ChecklistLockReason = 'deactivated';
+
+type TypedInstructor = Pick<DocumentInstructorRow, 'id' | 'instructor_type'>;
 
 export function lockFor(
   instructor: Pick<DocumentInstructorRow, 'approval_status' | 'is_active'>,
@@ -157,11 +163,25 @@ function seasonFor(
   return seasons.at(-1) ?? null;
 }
 
+function appliesTo(
+  row: DocumentAssignmentRow,
+  instructorType: InstructorType,
+): boolean {
+  return (
+    instructorType !== 'non_affiliated' ||
+    row.template === null ||
+    groupIncludes(audienceGroup(row.template), instructorType)
+  );
+}
+
 function seasonDocuments(
   assignments: readonly DocumentAssignmentRow[],
   currentKey: string | null,
+  instructorType: InstructorType,
 ): { season: string | null; documents: DocumentChecklistItem[] } {
-  const open = assignments.filter((row) => row.status !== 'archived');
+  const open = assignments.filter(
+    (row) => row.status !== 'archived' && appliesTo(row, instructorType),
+  );
   const season = seasonFor(open, currentKey);
   const documents = open
     .filter((row) => season === null || row.season === season || !row.season)
@@ -328,7 +348,7 @@ export class MeDocumentsService {
         items: [...published.map(toPreviewItem), ...certificationItems],
       };
     }
-    const { season, documents } = await this.currentDocuments(instructor.id);
+    const { season, documents } = await this.currentDocuments(instructor);
     const items = [...documents, ...certificationItems];
     const unlockedBasics = missingBasics(instructor, items);
     return {
@@ -346,7 +366,7 @@ export class MeDocumentsService {
     today = torontoToday(),
   ): Promise<boolean> {
     const [{ documents }, certifications, uploads] = await Promise.all([
-      this.currentDocuments(instructor.id),
+      this.currentDocuments(instructor),
       this.subjects.listCertifications(instructor.id),
       this.subjects.listCertificationUploads(instructor.id),
     ]);
@@ -373,37 +393,48 @@ export class MeDocumentsService {
   }
 
   async onboardingDocuments(
-    instructorId: string,
+    instructor: TypedInstructor,
   ): Promise<DocumentChecklistItem[]> {
-    return (await this.currentDocuments(instructorId)).documents;
+    return (await this.currentDocuments(instructor)).documents;
   }
 
   async onboardingDocumentsFor(
-    instructorIds: readonly string[],
+    instructors: readonly TypedInstructor[],
   ): Promise<Map<string, DocumentChecklistItem[]>> {
-    if (instructorIds.length === 0) {
+    if (instructors.length === 0) {
       return new Map();
     }
     const [assignments, currentKey] = await Promise.all([
-      this.assignments.listOpenForSubjects('instructor', instructorIds),
+      this.assignments.listOpenForSubjects(
+        'instructor',
+        instructors.map((instructor) => instructor.id),
+      ),
       this.seasons.currentKey(),
     ]);
     return new Map(
-      instructorIds.map((id) => [
-        id,
-        seasonDocuments(assignments.get(id) ?? [], currentKey).documents,
+      instructors.map((instructor) => [
+        instructor.id,
+        seasonDocuments(
+          assignments.get(instructor.id) ?? [],
+          currentKey,
+          instructor.instructor_type,
+        ).documents,
       ]),
     );
   }
 
   private async currentDocuments(
-    instructorId: string,
+    instructor: TypedInstructor,
   ): Promise<{ season: string | null; documents: DocumentChecklistItem[] }> {
     const assignments = await this.assignments.listForSubject(
       'instructor',
-      instructorId,
+      instructor.id,
     );
-    return seasonDocuments(assignments, await this.seasons.currentKey());
+    return seasonDocuments(
+      assignments,
+      await this.seasons.currentKey(),
+      instructor.instructor_type,
+    );
   }
 
   private async currentSeason(

@@ -7,10 +7,10 @@ as $$
 #variable_conflict use_column
 declare
   v_type text;
-  v_approved boolean;
+  v_assignable boolean;
 begin
-  select i.instructor_type, i.approval_status = 'approved'
-    into v_type, v_approved
+  select i.instructor_type, i.approval_status = 'approved' and i.is_active
+    into v_type, v_assignable
   from instructors i
   where i.id = p_instructor_id
   for update;
@@ -36,7 +36,7 @@ begin
   select 'archived'::text, archived.id, archived.template_id, archived.season
   from archived;
 
-  if v_approved then
+  if v_assignable then
     return query
     with created as (
       insert into document_assignments (template_id, subject_type, subject_id, season)
@@ -67,8 +67,8 @@ grant execute on function public.sync_instructor_group_documents(uuid)
 
 comment on function public.sync_instructor_group_documents(uuid) is
   'Under a row lock on the instructor: archives their open assignments of documents '
-  'published to a group that no longer includes their type, then, when approved, '
-  'assigns every live group document that includes it. Completed assignments and '
+  'published to a group that no longer includes their type, then, when approved and '
+  'active, assigns every live group document that includes it. Completed assignments and '
   'documents published to selected people are never touched.';
 
 create or replace function public.archive_document_outside_group(p_template_id uuid)

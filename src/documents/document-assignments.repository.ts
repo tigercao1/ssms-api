@@ -25,8 +25,8 @@ export const DOCUMENT_ASSIGNMENT_COLUMNS =
   'signer_ip, signer_user_agent, consent_at, template_sha256, language, signed_key, ' +
   'signed_sha256, field_values, inserted_at, updated_at, ' +
   'template:document_templates(id, kind, audience, title_en, title_zh, ' +
-  'description_en, description_zh, required, status, sort_order, ' +
-  'source_language, source_key, ' +
+  'description_en, description_zh, required, status, assign_to, assign_group, ' +
+  'sort_order, source_language, source_key, ' +
   'translations:document_template_translations(language, source_key, fields))';
 
 export const SUBJECT_ID_CHUNK = 100;

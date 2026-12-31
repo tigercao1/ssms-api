@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import {
+  certificationUploadRow,
   INSTRUCTOR_AUTH,
   INSTRUCTOR_USER_ID,
   InMemoryDocumentAssignmentsRepository,
@@ -225,6 +226,48 @@ describe('GET /me/students/waiver-link and GET /me/students/signatures', () => {
       ]);
     },
   );
+
+  it('lets only documents of their own group open both for a switched non-affiliated instructor', async () => {
+    const me = subjects.seedInstructor({
+      auth_user_id: INSTRUCTOR_USER_ID,
+      instructor_type: 'non_affiliated',
+      first_name: 'Nora',
+      last_name: 'Field',
+      date_of_birth: '1990-02-03',
+    });
+    subjects.certifications.set(me.id, [
+      { org: 'csia', track: 'regular', level: 2 },
+    ]);
+    subjects.uploads.push(certificationUploadRow({ instructor_id: me.id }));
+    const completed = (assign_group: 'affiliated' | 'everyone') =>
+      assignments.seed({
+        template_id: templates.seed({ assign_to: 'all', assign_group }).id,
+        subject_id: me.id,
+        status: 'completed',
+        completed_at: '2026-11-01T00:00:00Z',
+        season: SEASON_2026.key,
+      });
+    completed('affiliated');
+
+    for (const path of [
+      '/me/students/waiver-link',
+      '/me/students/signatures',
+    ]) {
+      expect(await statusAndReason(path)).toEqual([
+        403,
+        'onboarding_incomplete',
+      ]);
+    }
+
+    completed('everyone');
+
+    for (const path of [
+      '/me/students/waiver-link',
+      '/me/students/signatures',
+    ]) {
+      expect(await statusAndReason(path)).toEqual([200, undefined]);
+    }
+  });
 
   it('opens both once onboarding is complete', async () => {
     subjects.seedInstructor({ auth_user_id: INSTRUCTOR_USER_ID });

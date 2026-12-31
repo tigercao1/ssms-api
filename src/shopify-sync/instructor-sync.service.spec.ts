@@ -699,6 +699,32 @@ describe('InstructorSyncService', () => {
       expect(repo.states.get(INSTRUCTOR_ID)?.last_status).toBe('draft');
     });
 
+    it('sets a live entry to DRAFT once the instructor becomes non-affiliated', async () => {
+      const { repo, shopify, service } = setupGoLive();
+      await service.sync(INSTRUCTOR_ID);
+      expect(shopify.entry('eddie-chen')?.status).toBe('ACTIVE');
+      repo.snapshots.set(
+        INSTRUCTOR_ID,
+        readySnapshotOf({ instructor: { instructor_type: 'non_affiliated' } }),
+      );
+
+      await expect(service.sync(INSTRUCTOR_ID)).resolves.toBe('draft');
+
+      expect(shopify.entry('eddie-chen')?.status).toBe('DRAFT');
+      expect(repo.states.get(INSTRUCTOR_ID)?.last_status).toBe('draft');
+    });
+
+    it('creates nothing for a ready non-affiliated instructor', async () => {
+      const { repo, shopify, service } = setupGoLive(
+        readySnapshotOf({ instructor: { instructor_type: 'non_affiliated' } }),
+      );
+
+      await expect(service.sync(INSTRUCTOR_ID)).resolves.toBe('skipped');
+
+      expect(shopify.calls).toHaveLength(0);
+      expect(repo.states.size).toBe(0);
+    });
+
     it('sets a live entry to DRAFT when its only proof expires', async () => {
       const { shopify, service, subjects } = setupGoLive();
       await service.sync(INSTRUCTOR_ID);

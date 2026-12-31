@@ -82,6 +82,7 @@ function makeRow(
     preferred_language: 'en',
     approval_status: 'approved',
     is_active: true,
+    instructor_type: 'affiliated',
     inserted_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     ...over,
@@ -510,6 +511,24 @@ describe('PATCH /admin/instructors (bulk edit)', () => {
     });
     expect(order(BEN)).toBeNull();
     expect(actions()).toEqual(['admin.instructors.bulk_update']);
+  });
+
+  it('refuses instructorType per row and never changes the type', async () => {
+    ctx = await build([makeRow(ANNA)]);
+
+    const res = await patch({
+      updates: [
+        { id: ANNA, instructorType: 'non_affiliated', displayOrder: 1 },
+      ],
+    }).expect(200);
+
+    expect(
+      (res.body as { results: { error: string }[] }).results[0].error,
+    ).toBe('property instructorType should not exist');
+    expect(ctx.rows.get(ANNA)).toMatchObject({
+      instructor_type: 'affiliated',
+      display_order: null,
+    });
   });
 
   it('runs approval, rejection and activation through the single-row side effects', async () => {

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { check, type DbResult } from '../database/db-result';
 import { SUPABASE_CLIENT } from '../database/supabase-client.token';
+import type { InstructorType } from '../instructors/instructor-type';
 
 export const INSTRUCTOR_CALENDARS_TABLE = 'instructor_calendars';
 const COLUMNS =
@@ -32,6 +33,7 @@ export interface CalendarInstructorRow {
 
 export abstract class InstructorCalendarsRepository {
   abstract instructorExists(id: string): Promise<boolean>;
+  abstract instructorType(id: string): Promise<InstructorType | null>;
   abstract listInstructors(): Promise<CalendarInstructorRow[]>;
   abstract list(): Promise<InstructorCalendarRow[]>;
   abstract find(instructorId: string): Promise<InstructorCalendarRow | null>;
@@ -61,10 +63,21 @@ export class SupabaseInstructorCalendarsRepository extends InstructorCalendarsRe
     return data !== null;
   }
 
+  async instructorType(id: string): Promise<InstructorType | null> {
+    const { data, error } = (await this.supabase
+      .from('instructors')
+      .select('instructor_type')
+      .eq('id', id)
+      .maybeSingle()) as DbResult<{ instructor_type: InstructorType }>;
+    check(error, 'load instructor type');
+    return data?.instructor_type ?? null;
+  }
+
   async listInstructors(): Promise<CalendarInstructorRow[]> {
     const { data, error } = (await this.supabase
       .from('instructors')
       .select(INSTRUCTOR_COLUMNS)
+      .eq('instructor_type', 'affiliated')
       .order('display_name_en', { ascending: true })
       .order('id', { ascending: true })) as DbResult<CalendarInstructorRow[]>;
     check(error, 'list instructors');

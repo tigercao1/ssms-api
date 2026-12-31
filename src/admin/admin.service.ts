@@ -12,6 +12,10 @@ import {
   type BioLang,
   type BioTranslator,
 } from '../bio-translation/bio-translator.interface';
+import {
+  type InstructorType,
+  isNonAffiliated,
+} from '../instructors/instructor-type';
 import { InstructorsService } from '../instructors/instructors.service';
 import type { UpdateInstructorProfileDto } from '../instructors/dto/update-instructor-profile.dto';
 import type { InstructorProfile } from '../instructors/instructors.types';
@@ -155,6 +159,7 @@ export class AdminService {
         vars: {
           ...vars,
           displayName: row.display_name_en,
+          nonAffiliated: isNonAffiliated(row),
         } as EmailTemplateVars[T],
         mode: 'background',
         instructorId: row.id,
@@ -226,6 +231,7 @@ export class AdminService {
           search: Boolean(filter.q),
           stages: filter.stages ?? [],
           onboarding: filter.onboarding ?? null,
+          instructorType: filter.instructorType ?? null,
         },
         rowCount: rows.length,
         nonAsciiNames,
@@ -249,7 +255,7 @@ export class AdminService {
       .filter(
         ({ summary }) =>
           (!wanted?.length ||
-            (summary !== undefined && wanted.includes(summary.stage))) &&
+            (summary?.stage != null && wanted.includes(summary.stage))) &&
           (onboarding === undefined ||
             (summary?.onboardingComplete === true) ===
               (onboarding === 'complete')),
@@ -403,6 +409,60 @@ export class AdminService {
         await this.onboarding.assignPublished(id);
       }
     }
+
+    return this.toRecord(updated);
+  }
+
+  /**
+   * Switches an instructor between `affiliated` and `non_affiliated`. Setting
+   * the current type is a no-op without audit. Switching to `non_affiliated`
+   * is refused with 409 `upcoming_classes` while they have a scheduled class
+   * that has not ended. The row update queues the Shopify sync, which takes a
+   * non-affiliated instructor off the storefront.
+   */
+  async setInstructorType(
+    id: string,
+    instructorType: InstructorType,
+    actor?: AuditActor,
+  ): Promise<AdminInstructorRecord> {
+    const current = await this.repo.findInstructorById(id);
+    if (!current) {
+      throw new NotFoundException('Instructor not found');
+    }
+    if (current.instructor_type === instructorType) {
+      return this.toRecord(current);
+    }
+    if (instructorType === 'non_affiliated') {
+      const count = await this.repo.countUpcomingClasses(
+        id,
+        new Date().toISOString(),
+      );
+      if (count > 0) {
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          reason: 'upcoming_classes',
+          count,
+          message:
+            'Reassign or cancel their upcoming classes before making them non-affiliated',
+        });
+      }
+    }
+
+    const updated = await this.repo.updateInstructor(id, {
+      instructor_type: instructorType,
+    });
+    if (!updated) {
+      throw new NotFoundException('Instructor not found');
+    }
+
+    await this.audit.record({
+      action: AUDIT_ACTIONS.instructorTypeChange,
+      actor: { ...actor, role: 'admin' },
+      targetType: 'instructor',
+      targetId: id,
+      metadata: { from: current.instructor_type, to: instructorType },
+    });
 
     return this.toRecord(updated);
   }
@@ -747,7 +807,7 @@ export class AdminService {
 
   private toListRecord(
     row: AdminInstructorListRow,
-    stage: InstructorStage | undefined,
+    stage: InstructorStage | null | undefined,
   ): AdminInstructorListRecord {
     const { instructor_calendars: calendar, ...instructor } = row;
     return {
@@ -775,6 +835,7 @@ export class AdminService {
       preferredLanguage: row.preferred_language,
       approvalStatus: row.approval_status,
       isActive: row.is_active,
+      instructorType: row.instructor_type,
       insertedAt: row.inserted_at,
       updatedAt: row.updated_at,
     };

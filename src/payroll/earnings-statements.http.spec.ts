@@ -602,6 +602,12 @@ describe('earnings statements (HTTP)', () => {
     it.each([
       ['pending', { approval_status: 'pending' }, 403, 'not_eligible'],
       ['deactivated', { is_active: false }, 403, 'not_eligible'],
+      [
+        'non-affiliated',
+        { instructor_type: 'non_affiliated' },
+        403,
+        'not_eligible',
+      ],
       ['missing a legal name', { last_name: null }, 409, 'legal_name_missing'],
     ] as const)(
       'refuses an instructor who is %s',

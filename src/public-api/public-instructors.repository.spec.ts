@@ -114,11 +114,35 @@ describe('SupabasePublicInstructorsRepository', () => {
         ['id', 'a'],
         ['approval_status', 'approved'],
         ['is_active', true],
+        ['instructor_type', 'affiliated'],
       ]);
     });
   });
 
   describe('findVisibleByIds', () => {
+    it('loads only approved, active, affiliated instructors', async () => {
+      const eq: unknown[][] = [];
+      const builder: Record<string, unknown> = {};
+      builder.select = jest.fn(() => builder);
+      builder.in = jest.fn(() => builder);
+      builder.eq = jest.fn((...args: unknown[]) => {
+        eq.push(args);
+        return eq.length === 3
+          ? Promise.resolve({ data: [{ id: 'a' }], error: null })
+          : builder;
+      });
+      const repo = await build({ from: jest.fn(() => builder) });
+
+      await expect(repo.findVisibleByIds(['a'])).resolves.toEqual([
+        { id: 'a' },
+      ]);
+      expect(eq).toEqual([
+        ['approval_status', 'approved'],
+        ['is_active', true],
+        ['instructor_type', 'affiliated'],
+      ]);
+    });
+
     it('short-circuits to [] for an empty id list (no DB call)', async () => {
       const from = jest.fn();
       const repo = await build({ from });

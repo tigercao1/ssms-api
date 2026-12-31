@@ -407,7 +407,8 @@ describe('employment letter (HTTP)', () => {
       ['pending', { approval_status: 'pending' }],
       ['rejected', { approval_status: 'rejected' }],
       ['deactivated', { is_active: false }],
-    ])(
+      ['non-affiliated', { instructor_type: 'non_affiliated' }],
+    ] as const)(
       'refuses a %s instructor ahead of incomplete onboarding',
       async (_label, overrides) => {
         const alice = ctx.subjects.seedInstructor({

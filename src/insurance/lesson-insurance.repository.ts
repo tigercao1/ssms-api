@@ -8,6 +8,10 @@ import {
   type RowPage,
 } from '../database/pagination';
 import { SUPABASE_CLIENT } from '../database/supabase-client.token';
+import {
+  BASICS_COLUMNS,
+  type BasicsSource,
+} from '../documents/documents.types';
 
 export const INSURANCE_RECORDS_TABLE = 'lesson_insurance_records';
 export const INSURANCE_REQUESTS_TABLE = 'lesson_insurance_requests';
@@ -29,7 +33,7 @@ export const ADMIN_INSURANCE_REQUEST_COLUMNS = [
   INSURANCE_REQUEST_COLUMNS,
   'instructor:instructors!lesson_insurance_requests_instructor_id_fkey(display_name_en, display_name_zh, email)',
 ].join(', ');
-export const INSURANCE_INSTRUCTOR_COLUMNS = 'id, approval_status, is_active';
+export const INSURANCE_INSTRUCTOR_COLUMNS = `id, approval_status, is_active, ${BASICS_COLUMNS}`;
 export const INSURANCE_SUMMARY_INSTRUCTOR_COLUMNS =
   'id, display_name_en, display_name_zh, email';
 
@@ -113,7 +117,7 @@ export interface AdminInsuranceRequestRow extends InsuranceRequestRow {
   instructor: InsuranceRowInstructor | null;
 }
 
-export interface InsuranceInstructorRow {
+export interface InsuranceInstructorRow extends BasicsSource {
   id: string;
   approval_status: InstructorApprovalStatus;
   is_active: boolean;

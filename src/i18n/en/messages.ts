@@ -419,11 +419,129 @@ export const en: MessageCatalog = {
         preheader: 'A new instructor profile needs your review.',
         heading: 'New instructor sign-up',
         paragraphs: [
-          '{instructorEmail} just signed in to the instructor portal for the first time, and a new profile is waiting for review.',
+          '{instructorEmail} just signed in to the instructor portal for the first time, and a new profile is waiting for review. Type: {instructorType}.',
         ],
         button: 'Review profile',
         finePrint:
           "You're receiving this because you're an admin of Serendipity Snow Club.",
+      },
+      instructorTypes: {
+        affiliated: 'teaches for the school',
+        non_affiliated: 'non-affiliated (does not teach for the school)',
+      },
+    },
+    nonAffiliated: {
+      approved: {
+        subject: "You're approved on Serendipity Snow Club",
+        preheader: 'Your profile has been approved.',
+        heading: 'Your profile is approved',
+        paragraphs: [
+          "We've reviewed your profile and approved it.",
+          'Sign in to the portal to finish your onboarding documents and keep your membership card up to date. Lesson insurance opens once they are complete.',
+        ],
+        button: 'Sign in',
+        finePrint:
+          "You're receiving this because you have a profile with Serendipity Snow Club.",
+      },
+      rejected: {
+        subject: 'An update on your profile',
+        preheader: 'About your Serendipity Snow Club profile.',
+        heading: 'About your profile',
+        paragraphs: [
+          'Thank you for signing up with Serendipity Snow Club.',
+          "After reviewing your profile, we're not able to approve it right now.",
+        ],
+        reasonLabel: 'A note from our team:',
+        closing:
+          "If you have questions or would like to tell us more, just reply to this email. We're happy to talk.",
+        finePrint:
+          "You're receiving this because you signed up with Serendipity Snow Club.",
+      },
+      deactivated: {
+        subject: 'Your profile is now inactive',
+        preheader: 'Your Serendipity Snow Club profile is inactive.',
+        heading: 'Your profile is inactive',
+        paragraphs: [
+          "We've set your profile to inactive, so lesson insurance and your students and waivers are no longer available in the portal.",
+          "If you think this is a mistake, or you'd like to be reactivated, just reply to this email and we'll sort it out.",
+        ],
+        finePrint:
+          "You're receiving this because you have a profile with Serendipity Snow Club.",
+      },
+      reactivated: {
+        subject: 'Your profile is active again',
+        preheader: 'Your Serendipity Snow Club profile is active again.',
+        heading: 'Welcome back',
+        paragraphs: [
+          'Good news: your profile has been reactivated.',
+          "It's a good moment to sign in and check that your details and membership card are up to date.",
+        ],
+        button: 'Sign in',
+        finePrint:
+          "You're receiving this because you have a profile with Serendipity Snow Club.",
+      },
+      documentsAssigned: {
+        subject: 'Documents to complete',
+        preheader: 'Please review and complete your documents.',
+        heading: 'Your documents',
+        paragraphs: [
+          'Please read and complete these documents in the portal:',
+          'It only takes a few minutes, and you can do it on your phone.',
+        ],
+        button: 'Open my documents',
+        finePrint:
+          "You're receiving this because you have a profile with Serendipity Snow Club.",
+      },
+      documentsAssignedOnApproval: {
+        subject: "You're approved: documents to complete",
+        preheader: 'Your Serendipity Snow Club profile is approved.',
+        heading: "You're approved",
+        paragraphs: [
+          'Your profile is approved. Before you can use lesson insurance, please complete:',
+          'It only takes a few minutes, and you can do it on your phone.',
+        ],
+        button: 'Open onboarding',
+        finePrint:
+          "You're receiving this because you have a profile with Serendipity Snow Club.",
+      },
+      documentsReminder: {
+        subject: 'Reminder: documents waiting for you',
+        preheader: 'Some documents are still open.',
+        heading: 'Documents still to complete',
+        paragraphs: [
+          'A quick reminder: these documents are still waiting for you in the portal:',
+          'Lesson insurance opens once they are complete.',
+        ],
+        button: 'Open my documents',
+        finePrint:
+          "You're receiving this because you have a profile with Serendipity Snow Club. We send at most one reminder a week.",
+      },
+      certificationExpiring: {
+        subject:
+          'Your membership card for {certification} expires on {validUntil}',
+        preheader:
+          'Upload your renewed membership card to keep lesson insurance open.',
+        heading: 'Your membership is about to expire',
+        paragraphs: [
+          'The membership card on your profile for {certification} is valid until {validUntil}.',
+          "Once you have renewed your membership, upload the new season's membership card in the portal so lesson insurance stays open. It should show your name, membership number and the new expiry date.",
+        ],
+        button: 'Upload renewed membership card',
+        finePrint:
+          "If you've already uploaded your renewed membership card, you can ignore this email.",
+      },
+      certificationExpired: {
+        subject: 'Your membership card for {certification} has expired',
+        preheader:
+          "Upload this season's membership card to reopen lesson insurance.",
+        heading: 'Your membership card has expired',
+        paragraphs: [
+          'The membership card on your profile for {certification} was valid until {validUntil} and has now expired.',
+          "Please renew your membership and upload this season's membership card in the portal. It should show your name, membership number and the new expiry date.",
+        ],
+        button: 'Upload membership card',
+        finePrint:
+          "If you've already uploaded your renewed membership card, you can ignore this email.",
       },
     },
     documents: {

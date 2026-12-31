@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { check, type DbResult } from '../database/db-result';
 import { SUPABASE_CLIENT } from '../database/supabase-client.token';
+import type { InstructorType } from '../instructors/instructor-type';
 import type {
   ClassImport,
   CommitCounts,
@@ -221,14 +222,22 @@ export class SupabaseClassImportsRepository extends ClassImportsRepository {
   async instructors(): Promise<InstructorRef[]> {
     const { data, error } = (await this.supabase
       .from('instructors')
-      .select('id, display_name_en, display_name_zh')) as DbResult<
-      { id: string; display_name_en: string; display_name_zh: string | null }[]
+      .select(
+        'id, display_name_en, display_name_zh, instructor_type',
+      )) as DbResult<
+      {
+        id: string;
+        display_name_en: string;
+        display_name_zh: string | null;
+        instructor_type: InstructorType;
+      }[]
     >;
     check(error, 'list instructors');
     return (data ?? []).map((r) => ({
       id: r.id,
       displayNameEn: r.display_name_en,
       displayNameZh: r.display_name_zh,
+      instructorType: r.instructor_type,
     }));
   }
 

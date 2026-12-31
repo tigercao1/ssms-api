@@ -34,7 +34,7 @@ const INSTRUCTOR_COLUMNS =
   'id, auth_user_id, email, first_name, last_name, ' +
   'display_name_en, display_name_zh, bio_en, bio_zh, ' +
   'date_of_birth, profile_photo_url, preferred_language, approval_status, ' +
-  'is_active, min_student_age, display_order, inserted_at, updated_at';
+  'is_active, instructor_type, min_student_age, display_order, inserted_at, updated_at';
 
 const INSTRUCTOR_CALENDAR_EMBED = 'instructor_calendars(instructor_id)';
 
@@ -120,6 +120,10 @@ export abstract class AdminRepository {
   abstract listInstructorIdsAtLocation(
     locationKey: string,
   ): Promise<Set<string>>;
+  abstract countUpcomingClasses(
+    instructorId: string,
+    now: string,
+  ): Promise<number>;
 }
 
 /** Narrow an arbitrary `app_metadata.role` claim to a known {@link UserRole}. */
@@ -205,6 +209,9 @@ export class SupabaseAdminRepository extends AdminRepository {
     }
     if (filter.isActive !== undefined) {
       query = query.eq('is_active', filter.isActive);
+    }
+    if (filter.instructorType !== undefined) {
+      query = query.eq('instructor_type', filter.instructorType);
     }
     if (filter.calendarConnected === true) {
       query = query.not('instructor_calendars', 'is', null);
@@ -533,5 +540,23 @@ export class SupabaseAdminRepository extends AdminRepository {
       'list instructors at a teaching location',
     );
     return new Set(rows.map((row) => row.instructor_id));
+  }
+
+  async countUpcomingClasses(
+    instructorId: string,
+    now: string,
+  ): Promise<number> {
+    const { count, error } = await this.supabase
+      .from('classes')
+      .select('id', { count: 'exact', head: true })
+      .eq('instructor_id', instructorId)
+      .eq('status', 'scheduled')
+      .gt('ends_at', now);
+    if (error) {
+      throw new InternalServerErrorException(
+        `Failed to count upcoming classes: ${error.message}`,
+      );
+    }
+    return count ?? 0;
   }
 }

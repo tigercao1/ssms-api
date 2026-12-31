@@ -458,7 +458,9 @@ function sampleVerifyUrl(context: SampleContext, type: string): string {
 export const EMAIL_TEMPLATES: TemplateRegistry = {
   approved: {
     build: (catalog, vars) => {
-      const copy = catalog.email.approved;
+      const copy = vars.nonAffiliated
+        ? catalog.email.nonAffiliated.approved
+        : catalog.email.approved;
       return {
         ...fill(copy, vars),
         greeting: greet(catalog, vars.displayName),
@@ -472,7 +474,9 @@ export const EMAIL_TEMPLATES: TemplateRegistry = {
   },
   rejected: {
     build: (catalog, vars) => {
-      const copy = catalog.email.rejected;
+      const copy = vars.nonAffiliated
+        ? catalog.email.nonAffiliated.rejected
+        : catalog.email.rejected;
       const blocks = fill(copy, vars);
       const reason = vars.reason?.trim();
       return {
@@ -493,14 +497,21 @@ export const EMAIL_TEMPLATES: TemplateRegistry = {
   },
   deactivated: {
     build: (catalog, vars) => ({
-      ...fill(catalog.email.deactivated, vars),
+      ...fill(
+        vars.nonAffiliated
+          ? catalog.email.nonAffiliated.deactivated
+          : catalog.email.deactivated,
+        vars,
+      ),
       greeting: greet(catalog, vars.displayName),
     }),
     sample: () => ({ displayName: SAMPLE_NAME }),
   },
   reactivated: {
     build: (catalog, vars) => {
-      const copy = catalog.email.reactivated;
+      const copy = vars.nonAffiliated
+        ? catalog.email.nonAffiliated.reactivated
+        : catalog.email.reactivated;
       return {
         ...fill(copy, vars),
         greeting: greet(catalog, vars.displayName),
@@ -721,7 +732,9 @@ export const EMAIL_TEMPLATES: TemplateRegistry = {
     build: (catalog, vars) =>
       certificationExpiryBlocks(
         catalog,
-        catalog.email.certification.expiring,
+        vars.nonAffiliated
+          ? catalog.email.nonAffiliated.certificationExpiring
+          : catalog.email.certification.expiring,
         vars,
       ),
     sample: sampleCertificationExpiry,
@@ -730,7 +743,9 @@ export const EMAIL_TEMPLATES: TemplateRegistry = {
     build: (catalog, vars) =>
       certificationExpiryBlocks(
         catalog,
-        catalog.email.certification.expired,
+        vars.nonAffiliated
+          ? catalog.email.nonAffiliated.certificationExpired
+          : catalog.email.certification.expired,
         vars,
       ),
     sample: sampleCertificationExpiry,
@@ -750,7 +765,13 @@ export const EMAIL_TEMPLATES: TemplateRegistry = {
     build: (catalog, vars) => {
       const copy = catalog.email.admin.instructorPending;
       return {
-        ...fill(copy, vars),
+        ...fill(copy, {
+          ...vars,
+          instructorType:
+            catalog.email.admin.instructorTypes[
+              vars.instructorType ?? 'affiliated'
+            ],
+        }),
         greeting: greet(catalog),
         button: { label: copy.button, url: vars.reviewUrl },
       };
@@ -764,9 +785,13 @@ export const EMAIL_TEMPLATES: TemplateRegistry = {
     build: (catalog, vars, language) =>
       documentList(
         catalog,
-        vars.approved
-          ? catalog.email.documents.assignedOnApproval
-          : catalog.email.documents.assigned,
+        vars.nonAffiliated
+          ? vars.approved
+            ? catalog.email.nonAffiliated.documentsAssignedOnApproval
+            : catalog.email.nonAffiliated.documentsAssigned
+          : vars.approved
+            ? catalog.email.documents.assignedOnApproval
+            : catalog.email.documents.assigned,
         vars,
         language,
       ),
@@ -778,7 +803,14 @@ export const EMAIL_TEMPLATES: TemplateRegistry = {
   },
   'documents.reminder': {
     build: (catalog, vars, language) =>
-      documentList(catalog, catalog.email.documents.reminder, vars, language),
+      documentList(
+        catalog,
+        vars.nonAffiliated
+          ? catalog.email.nonAffiliated.documentsReminder
+          : catalog.email.documents.reminder,
+        vars,
+        language,
+      ),
     sample: ({ portalUrl }) => ({
       displayName: SAMPLE_NAME,
       documents: SAMPLE_DOCUMENTS,

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { check, type DbResult } from '../database/db-result';
 import { SUPABASE_CLIENT } from '../database/supabase-client.token';
+import type { InstructorType } from '../instructors/instructor-type';
 import type { RateUnit } from './pay-rates';
 
 export const PAY_RATES_TABLE = 'pay_rates';
@@ -55,6 +56,7 @@ export abstract class PayRatesRepository {
   ): Promise<PayRateRow[]>;
   abstract insert(input: PayRateInsert): Promise<PayRateRow>;
   abstract update(id: string, patch: PayRatePatch): Promise<PayRateRow | null>;
+  abstract instructorType(instructorId: string): Promise<InstructorType | null>;
 }
 
 @Injectable()
@@ -133,5 +135,15 @@ export class SupabasePayRatesRepository extends PayRatesRepository {
       .maybeSingle()) as DbResult<PayRateRow>;
     check(error, 'update pay rate');
     return data ?? null;
+  }
+
+  async instructorType(instructorId: string): Promise<InstructorType | null> {
+    const { data, error } = (await this.supabase
+      .from('instructors')
+      .select('instructor_type')
+      .eq('id', instructorId)
+      .maybeSingle()) as DbResult<{ instructor_type: InstructorType }>;
+    check(error, 'load instructor type');
+    return data?.instructor_type ?? null;
   }
 }

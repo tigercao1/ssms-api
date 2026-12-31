@@ -11,6 +11,10 @@ import {
 } from 'class-validator';
 import { MAX_PAGE, MAX_PAGE_SIZE } from '../../database/pagination';
 import {
+  INSTRUCTOR_TYPES,
+  type InstructorType,
+} from '../../instructors/instructor-type';
+import {
   INSTRUCTOR_STAGES,
   type InstructorStage,
 } from '../../shopify-sync/instructor-stage';
@@ -79,6 +83,10 @@ export class InstructorFiltersQueryDto {
   @IsOptional()
   @IsIn(ONBOARDING_FILTERS)
   onboarding?: OnboardingFilter;
+
+  @IsOptional()
+  @IsIn(INSTRUCTOR_TYPES)
+  instructorType?: InstructorType;
 }
 
 export class ListInstructorsQueryDto extends InstructorFiltersQueryDto {

@@ -28,6 +28,8 @@ export const PAY_RATE_RANGE_INVALID =
   'effectiveTo must be on or after effectiveFrom';
 export const PAY_RATE_LESSON_TYPE_NOT_FOUND = 'Lesson type not found';
 export const PAY_RATE_INSTRUCTOR_NOT_FOUND = 'Instructor not found';
+export const PAY_RATE_INSTRUCTOR_NON_AFFILIATED =
+  'Non-affiliated instructors cannot get a pay rate';
 export const NOTHING_TO_UPDATE = 'Nothing to update';
 
 export interface PayRate {
@@ -118,6 +120,12 @@ export class PayRatesService {
   async create(dto: CreatePayRateDto, actor: AuditActor): Promise<PayRate> {
     const effectiveTo = dto.effectiveTo ?? null;
     assertRange(dto.effectiveFrom, effectiveTo);
+    if (
+      dto.instructorId &&
+      (await this.repo.instructorType(dto.instructorId)) === 'non_affiliated'
+    ) {
+      throw new BadRequestException(PAY_RATE_INSTRUCTOR_NON_AFFILIATED);
+    }
     let row: PayRateRow;
     try {
       row = await this.repo.insert({

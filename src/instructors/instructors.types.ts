@@ -4,6 +4,8 @@
  * presenter type is the camelCase shape returned by `/me/instructor`.
  */
 
+import type { InstructorType } from './instructor-type';
+
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 export type PreferredLanguage = 'en' | 'zh-CN';
 export type AdditionalPhotoSlot = 2 | 3;
@@ -34,6 +36,7 @@ export interface InstructorRow {
   preferred_language: PreferredLanguage;
   approval_status: ApprovalStatus;
   is_active: boolean;
+  instructor_type: InstructorType;
   inserted_at: string;
   updated_at: string;
 }
@@ -82,6 +85,7 @@ export interface InstructorProfile {
   preferredLanguage: PreferredLanguage;
   approvalStatus: ApprovalStatus;
   isActive: boolean;
+  instructorType: InstructorType;
   profilePhotoUrl: string | null;
   photo2Url: string | null;
   photo3Url: string | null;

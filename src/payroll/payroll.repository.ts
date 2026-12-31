@@ -2,6 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { check, type DbResult } from '../database/db-result';
 import { SUPABASE_CLIENT } from '../database/supabase-client.token';
+import {
+  BASICS_COLUMNS,
+  type BasicsSource,
+} from '../documents/documents.types';
 import type { ClassStatus } from '../lessons/lessons.types';
 import type { RateUnit } from '../lessons/pay-rates';
 import {
@@ -35,7 +39,7 @@ export const LATE_CLASS_COLUMNS = [
   'location:teaching_locations(name)',
 ].join(', ');
 
-export const INSTRUCTOR_APPROVAL_COLUMNS = 'id, approval_status, is_active';
+export const INSTRUCTOR_APPROVAL_COLUMNS = `id, approval_status, is_active, ${BASICS_COLUMNS}`;
 export const INSTRUCTOR_CLASS_COLUMNS = [
   'id, instructor_id, lesson_type_id, starts_at, ends_at, status',
   'lesson_type:lesson_types(name_en, name_zh)',
@@ -121,7 +125,7 @@ export interface LateClassRow extends PayrollClassRow {
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 
-export interface InstructorApprovalRow {
+export interface InstructorApprovalRow extends BasicsSource {
   id: string;
   approval_status: ApprovalStatus;
   is_active: boolean;

@@ -36,6 +36,7 @@ import {
   IMPORT_DUPLICATE_EVENT_NAME,
   IMPORT_FILE_NOT_UTF8,
   IMPORT_FILE_REQUIRED,
+  IMPORT_INSTRUCTOR_NON_AFFILIATED,
   IMPORT_INSTRUCTOR_NOT_FOUND,
   IMPORT_LESSON_TYPE_NOT_FOUND,
   IMPORT_NOT_DRAFT,
@@ -249,6 +250,23 @@ describe('class imports admin HTTP', () => {
       expect(body.rows[0].instructorId).toBe(BEN_ID);
     });
 
+    it('does not match a non-affiliated instructor by name or calendar', async () => {
+      for (const ref of ctx.repo.instructorRefs) {
+        ref.instructorType = 'non_affiliated';
+      }
+      ctx.repo.calendarRefs = [{ instructorId: BEN_ID, summary: 'Coach B.' }];
+
+      const body = await uploaded(
+        importCsv([{ instructor: 'Anna Example' }, { instructor: 'coach b' }]),
+      );
+
+      expect(body.rows.map((r) => r.instructorId)).toEqual([null, null]);
+      expect(body.rows.map((r) => r.problems)).toEqual([
+        expect.arrayContaining(['instructor_not_found']),
+        expect.arrayContaining(['instructor_not_found']),
+      ]);
+    });
+
     it('rejects a request without a file', async () => {
       const res = await http()
         .post('/admin/class-imports')
@@ -411,6 +429,10 @@ describe('class imports admin HTTP', () => {
       expect(
         message(await patch(1, { instructorId: UNKNOWN_ID }).expect(400)),
       ).toBe(IMPORT_INSTRUCTOR_NOT_FOUND);
+      ctx.repo.instructorRefs[1].instructorType = 'non_affiliated';
+      expect(
+        message(await patch(1, { instructorId: BEN_ID }).expect(400)),
+      ).toBe(IMPORT_INSTRUCTOR_NON_AFFILIATED);
       expect(
         message(await patch(1, { lessonTypeId: UNKNOWN_ID }).expect(400)),
       ).toBe(IMPORT_LESSON_TYPE_NOT_FOUND);

@@ -417,6 +417,44 @@ describe('/me/insurance', () => {
       });
     });
 
+    it('locks a non-affiliated instructor until the legal name, date of birth, an approved card and a required document are in', async () => {
+      const ada = ctx.repo.instructors.get(ADA_INSTRUCTOR)!;
+      Object.assign(ada, {
+        instructor_type: 'non_affiliated',
+        first_name: 'Ada',
+        last_name: 'Lovelace',
+        date_of_birth: null,
+      });
+      await expect(overview()).resolves.toMatchObject({
+        locked: true,
+        lockReason: 'onboarding_incomplete',
+      });
+      await register(lessonBody).expect(403, {
+        message: INSURANCE_ONBOARDING_INCOMPLETE,
+        reason: 'onboarding_incomplete',
+      });
+      ada.date_of_birth = '1990-01-01';
+      await expect(overview()).resolves.toMatchObject({ locked: true });
+      ctx.subjects.certifications.set(ADA_INSTRUCTOR, [
+        { org: 'csia', track: 'regular', level: 2 },
+      ]);
+      ctx.subjects.uploads.push(
+        certificationUploadRow({
+          instructor_id: ADA_INSTRUCTOR,
+          valid_until: '2027-04-30',
+        }),
+      );
+      await expect(overview()).resolves.toMatchObject({
+        locked: true,
+        lockReason: 'onboarding_incomplete',
+      });
+      assign('completed');
+      await expect(overview()).resolves.toMatchObject({
+        locked: false,
+        lockReason: null,
+      });
+    });
+
     it('unlocks reads and writes once the last document is completed', async () => {
       const last = assign('assigned');
       await expect(overview()).resolves.toMatchObject({ locked: true });

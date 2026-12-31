@@ -17,6 +17,7 @@ import {
 import {
   duplicateRowNos,
   emailKey,
+  type InstructorRef,
   isBlocked,
   type MatchContext,
   type MatchedRow,
@@ -46,6 +47,10 @@ import {
 } from './class-imports.repository';
 import { IMPORT_ROWS_DEFAULT_LIMIT } from './dto/class-import.dto';
 
+function isNonAffiliatedRef(instructor: InstructorRef): boolean {
+  return instructor.instructorType === 'non_affiliated';
+}
+
 export interface ClassImportDetailPage {
   detail: ClassImportDetail;
   total: number;
@@ -57,6 +62,8 @@ export const IMPORT_NOT_DRAFT = 'This import is no longer a draft';
 export const IMPORT_FILE_REQUIRED = 'Upload a CSV file in the `file` field';
 export const IMPORT_FILE_NOT_UTF8 = 'The file is not UTF-8 text';
 export const IMPORT_INSTRUCTOR_NOT_FOUND = 'Instructor not found';
+export const IMPORT_INSTRUCTOR_NON_AFFILIATED =
+  'Non-affiliated instructors cannot take school lessons';
 export const IMPORT_LESSON_TYPE_NOT_FOUND = 'Lesson type not found';
 export const IMPORT_CUSTOMER_NOT_FOUND = 'Customer not found';
 export const IMPORT_NOTHING_TO_UPDATE = 'Nothing to update';
@@ -256,6 +263,14 @@ export class ClassImportsService {
       patch.instructorId,
       IMPORT_INSTRUCTOR_NOT_FOUND,
     );
+    if (
+      patch.instructorId !== undefined &&
+      (await this.repo.instructors()).some(
+        (i) => i.id === patch.instructorId && isNonAffiliatedRef(i),
+      )
+    ) {
+      throw new BadRequestException(IMPORT_INSTRUCTOR_NON_AFFILIATED);
+    }
     await this.assertExists(
       'lesson_types',
       patch.lessonTypeId,
@@ -452,9 +467,12 @@ export class ClassImportsService {
         this.repo.findCustomers(emails, phones),
         this.repo.importedExternalIds(rows.map((r) => r.externalId)),
       ]);
+    const nonAffiliated = new Set(
+      instructors.filter(isNonAffiliatedRef).map((i) => i.id),
+    );
     return {
-      instructors,
-      calendars,
+      instructors: instructors.filter((i) => !nonAffiliated.has(i.id)),
+      calendars: calendars.filter((c) => !nonAffiliated.has(c.instructorId)),
       eventMap: new Map(eventMap.map((m) => [m.event_name, m.lesson_type_id])),
       customers,
       importedExternalIds: new Set(imported),

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { check, type DbResult } from '../database/db-result';
 import { SUPABASE_CLIENT } from '../database/supabase-client.token';
+import type { InstructorType } from '../instructors/instructor-type';
 import type { DocumentReviewFilter } from './document-reviews.types';
 import {
   CERTIFICATION_UPLOAD_COLUMNS,
@@ -17,7 +18,7 @@ import type {
 
 export const EXPIRY_INSTRUCTOR_COLUMNS =
   'id, auth_user_id, email, display_name_en, preferred_language, is_active, ' +
-  'approval_status';
+  'approval_status, instructor_type';
 export const EXPIRY_CANDIDATE_COLUMNS = `${CERTIFICATION_UPLOAD_COLUMNS}, instructor:instructors(${EXPIRY_INSTRUCTOR_COLUMNS})`;
 
 /** A confirmed upload, inserted with the id issued at presign time. */
@@ -57,6 +58,7 @@ export interface ExpiryInstructorRow {
   preferred_language: string | null;
   is_active: boolean;
   approval_status: string;
+  instructor_type: InstructorType;
 }
 
 export interface ExpiryCandidateRow extends CertificationUploadRow {

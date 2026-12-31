@@ -171,7 +171,21 @@ export interface EmailMessages {
     rejected: EmailCertificationRejectedCopy;
   };
   admin: {
+    /** Uses `{instructorEmail}` and `{instructorType}`. */
     instructorPending: EmailButtonCopy;
+    instructorTypes: { affiliated: string; non_affiliated: string };
+  };
+  /** The same emails for a non-affiliated instructor, who does not teach for the club. */
+  nonAffiliated: {
+    approved: EmailButtonCopy;
+    rejected: EmailRejectedCopy;
+    deactivated: EmailCopy;
+    reactivated: EmailButtonCopy;
+    documentsAssigned: EmailButtonCopy;
+    documentsAssignedOnApproval: EmailButtonCopy;
+    documentsReminder: EmailButtonCopy;
+    certificationExpiring: EmailButtonCopy;
+    certificationExpired: EmailButtonCopy;
   };
   documents: {
     /** The first paragraph introduces the document list; `{count}` = documents. */

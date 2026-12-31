@@ -91,7 +91,8 @@ export class SupabasePublicInstructorsRepository extends PublicInstructorsReposi
       .select(PUBLIC_INSTRUCTOR_COLUMNS)
       .in('id', ids)
       .eq('approval_status', 'approved')
-      .eq('is_active', true);
+      .eq('is_active', true)
+      .eq('instructor_type', 'affiliated');
     if (error) {
       throw new InternalServerErrorException(
         `Failed to load instructors: ${error.message}`,
@@ -107,6 +108,7 @@ export class SupabasePublicInstructorsRepository extends PublicInstructorsReposi
       .eq('id', id)
       .eq('approval_status', 'approved')
       .eq('is_active', true)
+      .eq('instructor_type', 'affiliated')
       .maybeSingle();
     if (error) {
       throw new InternalServerErrorException(

@@ -8,7 +8,7 @@ import {
 import type { AdminInstructorRow } from './admin.types';
 
 const HEADER =
-  'Name,Email,Phone,Date of Birth,Certifications,MSLM Podium Pass Holder';
+  'Name,Email,Phone,Date of Birth,Certifications,MSLM Podium Pass Holder,Instructor Type';
 
 function row(overrides: Partial<AdminInstructorRow> = {}): AdminInstructorRow {
   return {
@@ -28,6 +28,7 @@ function row(overrides: Partial<AdminInstructorRow> = {}): AdminInstructorRow {
     preferred_language: 'zh-CN',
     approval_status: 'approved',
     is_active: true,
+    instructor_type: 'affiliated',
     inserted_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     ...overrides,
@@ -58,8 +59,8 @@ describe('instructorExportCsv', () => {
     expect(csv.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
     expect(lines(csv)).toEqual([
       HEADER,
-      'Jane Doe,jane@example.com,,1990-04-05,,TRUE',
-      'Jane Doe,b@example.com,,1990-04-05,,FALSE',
+      'Jane Doe,jane@example.com,,1990-04-05,,TRUE,affiliated',
+      'Jane Doe,b@example.com,,1990-04-05,,FALSE,affiliated',
       '',
     ]);
   });
@@ -85,7 +86,7 @@ describe('instructorExportCsv', () => {
   it('writes the date of birth as stored, and a blank cell without one', () => {
     expect(lines(csvOf())[1].split(',')[3]).toBe('1990-04-05');
     expect(lines(csvOf({ date_of_birth: null }))[1]).toBe(
-      'Jane Doe,jane@example.com,,,,TRUE',
+      'Jane Doe,jane@example.com,,,,TRUE,affiliated',
     );
   });
 
@@ -97,7 +98,7 @@ describe('instructorExportCsv', () => {
   it('quotes commas, quotes and line breaks', () => {
     expect(csvOf({ first_name: 'Snow, "Jane"\nJr' })).toBe(
       `${CSV_BOM}${HEADER}\r\n` +
-        '"Snow, ""Jane""\nJr Doe",jane@example.com,,1990-04-05,,TRUE\r\n',
+        '"Snow, ""Jane""\nJr Doe",jane@example.com,,1990-04-05,,TRUE,affiliated\r\n',
     );
   });
 
@@ -110,7 +111,8 @@ describe('instructorExportCsv', () => {
     ['\rx@example.com', `"'\rx@example.com"`],
   ])('prefixes the formula-like value %j with an apostrophe', (value, cell) => {
     expect(csvOf({ email: value })).toBe(
-      `${CSV_BOM}${HEADER}\r\n` + `Jane Doe,${cell},,1990-04-05,,TRUE\r\n`,
+      `${CSV_BOM}${HEADER}\r\n` +
+        `Jane Doe,${cell},,1990-04-05,,TRUE,affiliated\r\n`,
     );
   });
 
@@ -168,7 +170,19 @@ describe('instructorExportRow', () => {
       dateOfBirth: '1990-04-05',
       certifications: '',
       mslPassHolder: false,
+      instructorType: 'affiliated',
     });
+  });
+
+  it('writes the instructor type in the last column', () => {
+    const csv = instructorExportCsv([
+      instructorExportRow(
+        row({ instructor_type: 'non_affiliated' }),
+        undefined,
+        false,
+      ),
+    ]);
+    expect(csv.split('\r\n')[1].split(',').at(-1)).toBe('non_affiliated');
   });
 });
 

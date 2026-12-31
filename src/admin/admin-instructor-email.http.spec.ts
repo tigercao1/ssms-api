@@ -67,6 +67,7 @@ function makeRow(over: Partial<AdminInstructorRow> = {}): AdminInstructorRow {
     preferred_language: 'zh-CN',
     approval_status: 'pending',
     is_active: true,
+    instructor_type: 'affiliated',
     inserted_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     ...over,

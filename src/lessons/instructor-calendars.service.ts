@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -18,6 +19,8 @@ import {
 } from './instructor-calendars.repository';
 
 export const INSTRUCTOR_NOT_FOUND = 'Instructor not found';
+export const CALENDAR_NON_AFFILIATED =
+  'Non-affiliated instructors cannot have a lesson calendar';
 export const CALENDAR_ALREADY_LINKED =
   'This calendar is already linked to another instructor';
 
@@ -68,6 +71,12 @@ export class InstructorCalendarsService {
     await this.requireInstructor(instructorId);
     const before = await this.repo.find(instructorId);
     const next = input.googleCalendarId?.trim() || null;
+    if (
+      next !== null &&
+      (await this.repo.instructorType(instructorId)) === 'non_affiliated'
+    ) {
+      throw new BadRequestException(CALENDAR_NON_AFFILIATED);
+    }
     const current = toCalendar(instructorId, before);
     let result: InstructorGoogleCalendar;
     if (next === null) {

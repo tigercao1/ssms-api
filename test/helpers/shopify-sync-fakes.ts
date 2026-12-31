@@ -38,6 +38,8 @@ export function instructorRow(
     display_name_en: 'Eddie Chen',
     display_name_zh: '陈艾迪',
     first_name: null,
+    last_name: null,
+    date_of_birth: null,
     bio_en: 'Loves powder.',
     bio_zh: '热爱粉雪。',
     profile_photo_url: null,
@@ -50,6 +52,7 @@ export function instructorRow(
     display_order: null,
     approval_status: 'approved',
     is_active: true,
+    instructor_type: 'affiliated',
     ...overrides,
   };
 }

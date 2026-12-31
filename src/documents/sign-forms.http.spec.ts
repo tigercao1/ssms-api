@@ -30,7 +30,7 @@ import { DocumentNotificationsService } from './document-notifications.service';
 import { DocumentSubjectsRepository } from './document-subjects.repository';
 import * as formPdf from './form-pdf';
 import { FormSigningRepository } from './form-signing.repository';
-import { FormSigningService } from './form-signing.service';
+import { CLUB_WAIVER_SLUG, FormSigningService } from './form-signing.service';
 import type { FormField, PublicForm } from './form-templates.types';
 import { PdfWorkQueue } from './pdf-work-queue';
 import { PrivateStorageClient } from './private-storage.client';
@@ -749,8 +749,17 @@ describe('public form signing (/sign/forms)', () => {
     const INSTRUCTOR_ID = randomUUID();
     const CODE = 'abcdefghjk23';
     let errors: jest.SpyInstance;
+    const completeWaiver = (body: Record<string, unknown>) =>
+      request(app.getHttpServer())
+        .post(`/sign/forms/${CLUB_WAIVER_SLUG}/complete`)
+        .set('fly-client-ip', nextIp())
+        .send(body);
 
     beforeEach(() => {
+      forms.seedForm(CLUB_WAIVER_SLUG, [
+        formVersion(randomUUID(), 'en', 1),
+        formVersion(randomUUID(), 'en', 2),
+      ]);
       forms.instructorCodes.set(CODE, INSTRUCTOR_ID);
       errors = jest
         .spyOn(Logger.prototype, 'error')
@@ -758,7 +767,7 @@ describe('public form signing (/sign/forms)', () => {
     });
 
     it("links the signature to the instructor with the participant's typed name", async () => {
-      const res = await complete(
+      const res = await completeWaiver(
         validBody({
           instructorCode: ` ${CODE.toUpperCase()} `,
           answers: {
@@ -794,7 +803,9 @@ describe('public form signing (/sign/forms)', () => {
     ])(
       'signs with %s exactly as without one',
       async (_case, instructorCode) => {
-        const res = await complete(validBody({ instructorCode })).expect(201);
+        const res = await completeWaiver(validBody({ instructorCode })).expect(
+          201,
+        );
 
         expect(res.body).toEqual({ status: 'signed', emailed: true });
         expect(forms.signed).toHaveLength(1);
@@ -804,8 +815,10 @@ describe('public form signing (/sign/forms)', () => {
     );
 
     it('does not look up a code that cannot be one', async () => {
-      await complete(validBody({ instructorCode: 'not a code' })).expect(201);
-      await complete(validBody()).expect(201);
+      await completeWaiver(validBody({ instructorCode: 'not a code' })).expect(
+        201,
+      );
+      await completeWaiver(validBody()).expect(201);
 
       expect(forms.linkCalls).toEqual([]);
     });
@@ -813,9 +826,9 @@ describe('public form signing (/sign/forms)', () => {
     it('keeps the signature and logs when the link cannot be saved', async () => {
       forms.failLink = true;
 
-      const res = await complete(validBody({ instructorCode: CODE })).expect(
-        201,
-      );
+      const res = await completeWaiver(
+        validBody({ instructorCode: CODE }),
+      ).expect(201);
 
       expect(res.body).toEqual({ status: 'signed', emailed: true });
       expect(forms.signed).toHaveLength(1);
@@ -826,8 +839,26 @@ describe('public form signing (/sign/forms)', () => {
       );
     });
 
+    it.each([
+      ['another form', SLUG],
+      ['the club waiver under another name', 'club-waiver'],
+    ])('signs %s with a valid code without linking it', async (_case, slug) => {
+      if (slug !== SLUG) {
+        forms.seedForm(slug, [formVersion(randomUUID(), 'en', 2)]);
+      }
+      const res = await request(app.getHttpServer())
+        .post(`/sign/forms/${slug}/complete`)
+        .set('fly-client-ip', nextIp())
+        .send(validBody({ instructorCode: CODE }))
+        .expect(201);
+
+      expect(res.body).toEqual({ status: 'signed', emailed: true });
+      expect(forms.signed).toHaveLength(1);
+      expect(forms.linkCalls).toEqual([]);
+    });
+
     it('does not link a signature that failed', async () => {
-      await complete(
+      await completeWaiver(
         validBody({ instructorCode: CODE, consent: false }),
       ).expect(400);
 
@@ -958,10 +989,17 @@ describe('public form signing (/sign/forms)', () => {
       expect(text).toContain('Return date 2027-01-03');
     });
 
-    it('links a form without a participant name under the signer name', async () => {
+    it('links a club waiver without a participant name under the signer name', async () => {
       forms.instructorCodes.set('abcdefghjk23', 'instructor-1');
+      forms.seedForm(CLUB_WAIVER_SLUG, [
+        formVersion(randomUUID(), 'en', 1, { fields }),
+      ]);
 
-      await sign(body({ instructorCode: 'abcdefghjk23' })).expect(201);
+      await request(app.getHttpServer())
+        .post(`/sign/forms/${CLUB_WAIVER_SLUG}/complete`)
+        .set('fly-client-ip', nextIp())
+        .send(body({ instructorCode: 'abcdefghjk23' }))
+        .expect(201);
 
       expect(forms.links).toEqual([
         expect.objectContaining({ studentName: 'Ana Lima' }),

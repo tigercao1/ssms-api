@@ -574,6 +574,46 @@ describe('employment letter (HTTP)', () => {
       },
     );
 
+    it('is ready once an approved card records its partial flag, also after the profile is saved again', async () => {
+      const alice = ctx.subjects.seedInstructor({
+        auth_user_id: INSTRUCTOR_USER_ID,
+        first_name: 'Alice',
+        last_name: 'Wang',
+      });
+      ctx.completeOnboarding(alice.id);
+      const upload = certificationUploadRow({
+        instructor_id: alice.id,
+        reviewed_at: '2026-09-01T12:00:00.000Z',
+        verified_level: 3,
+        verified_partial: null,
+      });
+      ctx.subjects.uploads.push(upload);
+      const saveProfile = () =>
+        ctx.subjects.certifications.set(alice.id, [
+          { org: 'csia', track: 'regular', level: 3, is_partial: true },
+        ]);
+      const expectReady = async () => {
+        const status = await ctx
+          .http()
+          .get('/me/employment-letter')
+          .set('Authorization', INSTRUCTOR_AUTH)
+          .expect(200);
+        expect(status.body).toEqual({
+          state: 'ready',
+          legalName: 'Alice Wang',
+          certifications: ['CSIA Level 3 Partial'],
+        });
+      };
+      saveProfile();
+      await expectOnboardingIncomplete();
+
+      upload.verified_partial = true;
+      await expectReady();
+
+      saveProfile();
+      await expectReady();
+    });
+
     it('asks for onboarding ahead of the legal name', async () => {
       const alice = ctx.subjects.seedInstructor({
         auth_user_id: INSTRUCTOR_USER_ID,

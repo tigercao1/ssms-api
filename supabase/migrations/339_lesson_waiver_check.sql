@@ -92,13 +92,76 @@ language sql
 immutable
 set search_path = public
 as $$
-  select btrim(coalesce(nullif(btrim(p_assignment.field_values ->> 'participant_name'), ''),
-                        p_assignment.signer_name));
+  select nullif(btrim(case when p_assignment.source = 'jotform'
+                           then p_assignment.field_values ->> 'participantName'
+                           else p_assignment.field_values ->> 'participant_name' end), '');
 $$;
 
 revoke all on function public.waiver_student_name(document_assignments)
   from public, anon, authenticated;
 grant execute on function public.waiver_student_name(document_assignments)
+  to service_role;
+
+create or replace function public.customer_club_waivers(p_customer_ids uuid[])
+returns table (customer_id uuid, assignment_id uuid, signed_at timestamptz)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  with customer as (
+    select c.id,
+           lower(btrim(c.email)) as email,
+           student_name_key(concat_ws(' ', c.first_name, c.last_name)) as name_key
+      from customers c
+     where c.id = any (p_customer_ids)
+  ),
+  known as (
+    select c.*
+      from customer c
+     where c.name_key is not null
+       and not exists (
+             select 1
+               from customers d
+              where d.id <> c.id
+                and d.shopify_deleted_at is null
+                and lower(btrim(d.email)) = c.email
+                and student_name_key(concat_ws(' ', d.first_name, d.last_name)) = c.name_key)
+  ),
+  candidates as (
+    select c.id as customer_id, c.name_key, x.id
+      from known c
+      cross join lateral (
+        select a.id
+          from document_assignments a
+         where a.subject_type = 'customer'
+           and a.subject_id = c.id
+        union
+        select a.id
+          from document_assignments a
+         where a.status = 'completed'
+           and lower(a.signer_email) = c.email
+        union
+        select a.id
+          from customers o
+          join document_assignments a
+            on a.subject_type = 'customer'
+           and a.subject_id = o.id
+         where lower(o.email) = c.email
+      ) x
+  )
+  select k.customer_id, a.id, a.completed_at
+    from candidates k
+    join document_assignments a on a.id = k.id
+    join document_templates t on t.id = a.template_id and t.slug = 'waiver'
+   where a.status = 'completed'
+     and a.subject_type = 'customer'
+     and student_name_key(waiver_student_name(a)) = k.name_key;
+$$;
+
+revoke all on function public.customer_club_waivers(uuid[])
+  from public, anon, authenticated;
+grant execute on function public.customer_club_waivers(uuid[])
   to service_role;
 
 create or replace function public.instructor_student_people(
@@ -138,7 +201,8 @@ as $$
      limit p_limit
   ),
   linked_signatures as (
-    select a.subject_id as customer_id,
+    select a.id as assignment_id,
+           a.subject_id as customer_id,
            student_name_key(l.student_name) as name_key,
            btrim(l.student_name) as name,
            a.completed_at
@@ -147,12 +211,6 @@ as $$
      where l.instructor_id = p_instructor_id
        and a.status = 'completed'
        and a.subject_type = 'customer'
-       and not exists (
-             select 1
-               from customers c
-              where c.id = a.subject_id
-                and c.id in (select id from class_customers)
-                and student_name_key(concat_ws(' ', c.first_name, c.last_name)) = student_name_key(l.student_name))
   ),
   linked_students as (
     select g.customer_id,
@@ -163,6 +221,13 @@ as $$
                 else coalesce(g.name_key = any (p_name_keys), false)
                      or coalesce(g.customer_id = any (p_customer_ids), false)
            end
+       and not exists (
+             select 1
+               from customers c
+              where c.id = g.customer_id
+                and c.id in (select id from class_customers)
+                and student_name_key(concat_ws(' ', c.first_name, c.last_name)) = g.name_key
+                and exists (select 1 from customer_club_waivers(array[c.id]) w where w.assignment_id = g.assignment_id))
      group by g.customer_id, g.name_key
      order by 3, 1, 2
      limit p_limit
@@ -199,12 +264,8 @@ as $$
   waiver as (
     select t.id from document_templates t where t.slug = 'waiver'
   )
-  select p.customer_id, p.name_key, s.signed_at
-    from people p
-    join customers c on c.id = p.customer_id
-    cross join lateral customer_waiver_signatures(c.email, c.id) s
-   where p.name_key is null
-     and s.template_id in (select id from waiver)
+  select s.customer_id, null::text, s.signed_at
+    from customer_club_waivers(array(select p.customer_id from people p where p.name_key is null)) s
   union all
   select p.customer_id, p.name_key, a.completed_at
     from people p

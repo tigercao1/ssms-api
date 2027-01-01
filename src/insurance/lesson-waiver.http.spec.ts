@@ -447,6 +447,195 @@ describe('lesson waiver status', () => {
     });
   });
 
+  describe('a class student signed only by their own name on the waiver', () => {
+    const DAN = 'c0000000-0000-4000-8000-0000000000d1';
+    const KIM = 'c0000000-0000-4000-8000-0000000000d2';
+    const LIA = 'c0000000-0000-4000-8000-0000000000d3';
+    const MAX = 'c0000000-0000-4000-8000-0000000000d4';
+    const ANN = 'c0000000-0000-4000-8000-0000000000d5';
+    const WU = 'c0000000-0000-4000-8000-0000000000d6';
+    const ZOE = 'c0000000-0000-4000-8000-0000000000d7';
+    const NIA = 'c0000000-0000-4000-8000-0000000000d8';
+    const DEL_OLD = 'c0000000-0000-4000-8000-0000000000d9';
+    const DEL = 'c0000000-0000-4000-8000-0000000000da';
+    const AMY = 'c0000000-0000-4000-8000-0000000000db';
+    const AMY_TWIN = 'c0000000-0000-4000-8000-0000000000dc';
+    const signed = '2026-12-01T15:00:00Z';
+
+    beforeEach(() => {
+      const w = ctx.waivers;
+      const student = (id: string, name: string, email: string) =>
+        w.addStudent(ADA_INSTRUCTOR, id, name, null, email);
+      const dan = student(DAN, 'Dan Rowe', 'fam@example.com');
+      student(KIM, 'Kim Rowe', 'fam@example.com');
+      w.sign(dan, signed, 'fam@example.com', 'Kim Rowe');
+      const lia = student(LIA, 'Lia Sib', 'Sib@example.com');
+      student(MAX, 'Max Sib', 'sib@example.com');
+      w.sign(lia, signed, 'SIB@example.com ', 'Lia Sib');
+      w.sign(
+        student(ANN, 'Ann Lee', 'ann@example.com'),
+        signed,
+        'ann@example.com',
+        '  ANN   lee ',
+      );
+      w.sign(
+        student(WU, 'Wu Wide', 'wu@example.com'),
+        signed,
+        'wu@example.com',
+        'Ｗｕ Ｗｉｄｅ',
+      );
+      w.sign(
+        student(ZOE, 'Zoe Acc', 'zoe@example.com'),
+        signed,
+        'zoe@example.com',
+        'Zoë Acc',
+      );
+      w.sign(
+        student(NIA, 'Nia None', 'nia@example.com'),
+        signed,
+        'nia@example.com',
+        '',
+      );
+      w.addCustomer(DEL_OLD, 'Del Old', 'del@example.com', true);
+      student(DEL, 'Del Old', 'del@example.com');
+      w.sign(
+        { customerId: DEL_OLD, nameKey: null },
+        signed,
+        'del@example.com',
+        'Del Old',
+      );
+      const amy = student(AMY, 'Amy Same', 'amy@example.com');
+      w.addCustomer(AMY_TWIN, 'Amy Same', 'AMY@example.com');
+      w.sign(amy, signed, 'amy@example.com', 'Amy Same');
+    });
+
+    const names = [
+      'Dan Rowe',
+      'Kim Rowe',
+      'Lia Sib',
+      'Max Sib',
+      'Ann Lee',
+      'Wu Wide',
+      'Zoe Acc',
+      'Nia None',
+      'Del Old',
+      'Amy Same',
+    ];
+    const expected = [
+      ['Dan Rowe', 'waiting'],
+      ['Kim Rowe', 'signed'],
+      ['Lia Sib', 'signed'],
+      ['Max Sib', 'waiting'],
+      ['Ann Lee', 'signed'],
+      ['Wu Wide', 'waiting'],
+      ['Zoe Acc', 'waiting'],
+      ['Nia None', 'waiting'],
+      ['Del Old', 'signed'],
+      ['Amy Same', 'waiting'],
+    ];
+
+    it('does not count a waiver signed for someone else under the same email', async () => {
+      const [lesson] = await draftStatus([
+        {
+          lessonDate: '2027-01-10',
+          students: names.map((name) => ({ name })),
+        },
+      ]);
+      expect(lesson.students.map((s) => [s.name, s.waiver])).toEqual(expected);
+      expect(lesson.waiversComplete).toBe(false);
+
+      const options = await suggest('rowe', '2027-01-10');
+      expect(options.map((o) => [o.name, o.waiver])).toEqual([
+        ['Dan Rowe', 'waiting'],
+        ['Kim Rowe', 'signed'],
+      ]);
+    });
+
+    it('keeps a submitted lesson uncovered and lists it as missing a waiver', async () => {
+      const request = await submitted([
+        lessonOf(
+          '2027-01-10',
+          names.map((name) => ({ name })),
+        ),
+      ]);
+      expect(statuses(request.lessons[0])).toEqual(expected);
+      expect(request.waiversComplete).toBe(false);
+      const page = (
+        await http()
+          .get('/admin/insurance/records')
+          .query({ waiver: 'missing' })
+          .set('Authorization', ADMIN_AUTH)
+          .expect(200)
+      ).body as AdminInsuranceRecordPage;
+      expect(page.records.map((r) => r.id)).toEqual([request.lessons[0].id]);
+    });
+
+    it('refuses the email check for a guardian or a waiver without a participant name', async () => {
+      for (const [email, name] of [
+        ['fam@example.com', 'Dan Rowe'],
+        ['nia@example.com', 'Nia None'],
+      ]) {
+        expect(
+          (
+            await http()
+              .post('/me/insurance/waiver-check')
+              .set('Authorization', ADA_AUTH)
+              .send({ email, name, date: '2027-01-10' })
+              .expect(200)
+          ).body,
+        ).toEqual({ matched: false, student: null });
+      }
+    });
+
+    it('answers the email check for a signed class student with that student', async () => {
+      const found = (
+        await http()
+          .post('/me/insurance/waiver-check')
+          .set('Authorization', ADA_AUTH)
+          .send({
+            email: 'ann@example.com',
+            name: 'ann lee',
+            date: '2027-01-10',
+          })
+          .expect(200)
+      ).body as EmailCheckResult;
+      const options = await suggest('ann lee', '2027-01-10');
+      expect(options.map((o) => [o.ref, o.name, o.waiver])).toEqual([
+        [found.student!.ref, 'Ann Lee', 'signed'],
+      ]);
+    });
+
+    it('lets the instructor find a student who shares a name and an email by the email check', async () => {
+      const found = (
+        await http()
+          .post('/me/insurance/waiver-check')
+          .set('Authorization', ADA_AUTH)
+          .send({
+            email: 'amy@example.com',
+            name: 'Amy Same',
+            date: '2027-01-10',
+          })
+          .expect(200)
+      ).body as EmailCheckResult;
+      expect(found.student).toEqual(
+        expect.objectContaining({ name: 'Amy Same', waiver: 'signed' }),
+      );
+      const [lesson] = await draftStatus([
+        {
+          lessonDate: '2027-01-10',
+          students: [
+            { name: 'Amy Same' },
+            { name: 'Amy Same', ref: found.student!.ref },
+          ],
+        },
+      ]);
+      expect(lesson.students.map((s) => [s.match, s.waiver])).toEqual([
+        ['ambiguous', 'waiting'],
+        ['picked', 'signed'],
+      ]);
+    });
+  });
+
   describe('POST /me/insurance/records/:id/students/:studentId/pick', () => {
     const pick = (
       recordId: string,

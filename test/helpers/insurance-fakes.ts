@@ -732,9 +732,19 @@ interface FakeWaiver {
   status: 'completed' | 'archived';
 }
 
+interface FakeCustomer {
+  name: string;
+  email: string | null;
+  deleted: boolean;
+}
+
+const sameEmail = (a: string | null, b: string | null) =>
+  a !== null && b !== null && a.trim().toLowerCase() === b.trim().toLowerCase();
+
 export class InMemoryLessonWaiverRepository extends LessonWaiverRepository {
   readonly lists = new Map<string, StudentPersonRow[]>();
   readonly waivers: FakeWaiver[] = [];
+  readonly customers = new Map<string, FakeCustomer>();
   readonly emailChecks: {
     instructorId: string;
     email: string;
@@ -751,7 +761,11 @@ export class InMemoryLessonWaiverRepository extends LessonWaiverRepository {
     customerId: string,
     name: string,
     nameKey: string | null = null,
+    email: string | null = null,
   ): StudentPerson {
+    if (nameKey === null) {
+      this.customers.set(customerId, { name, email, deleted: false });
+    }
     this.lists.set(instructorId, [
       ...(this.lists.get(instructorId) ?? []),
       { customer_id: customerId, name_key: nameKey, name },
@@ -774,6 +788,15 @@ export class InMemoryLessonWaiverRepository extends LessonWaiverRepository {
     };
     this.waivers.push(waiver);
     return waiver;
+  }
+
+  addCustomer(
+    customerId: string,
+    name: string,
+    email: string | null,
+    deleted = false,
+  ): void {
+    this.customers.set(customerId, { name, email, deleted });
   }
 
   unlist(instructorId: string, person: StudentPerson): void {
@@ -813,17 +836,46 @@ export class InMemoryLessonWaiverRepository extends LessonWaiverRepository {
 
   signatures(people: readonly StudentPerson[]): Promise<PersonSignatureRow[]> {
     return Promise.resolve(
-      this.waivers
-        .filter(
-          (w) =>
-            w.status === 'completed' &&
-            people.some((p) => samePerson(p, w.person)),
-        )
-        .map((w) => ({
-          customer_id: w.person.customerId,
-          name_key: w.person.nameKey,
-          signed_at: w.signedAt,
-        })),
+      people.flatMap((p) =>
+        this.waivers
+          .filter(
+            (w) =>
+              w.status === 'completed' &&
+              (p.nameKey === null
+                ? this.countsForCustomer(w, p.customerId)
+                : samePerson(p, w.person) ||
+                  (w.person.customerId === p.customerId &&
+                    studentNameKey(w.studentName) === p.nameKey)),
+          )
+          .map((w) => ({
+            customer_id: p.customerId,
+            name_key: p.nameKey,
+            signed_at: w.signedAt,
+          })),
+      ),
+    );
+  }
+
+  private countsForCustomer(waiver: FakeWaiver, customerId: string): boolean {
+    const customer = this.customers.get(customerId);
+    if (!customer) {
+      return false;
+    }
+    const key = studentNameKey(customer.name);
+    const subject = this.customers.get(waiver.person.customerId);
+    const ambiguous = [...this.customers].some(
+      ([id, other]) =>
+        id !== customerId &&
+        !other.deleted &&
+        sameEmail(other.email, customer.email) &&
+        studentNameKey(other.name) === key,
+    );
+    return (
+      !ambiguous &&
+      studentNameKey(waiver.studentName) === key &&
+      (waiver.person.customerId === customerId ||
+        sameEmail(waiver.email, customer.email) ||
+        sameEmail(subject?.email ?? null, customer.email))
     );
   }
 
@@ -851,19 +903,17 @@ export class InMemoryLessonWaiverRepository extends LessonWaiverRepository {
       return Promise.resolve({ outcome: 'no_match' });
     }
     const key = studentNameKey(match.studentName);
+    const subject = match.person.customerId;
     if (
       !(this.lists.get(instructorId) ?? []).some(
         (row) =>
-          row.customer_id === match.person.customerId &&
-          studentNameKey(row.name ?? '') === key,
+          row.customer_id === subject &&
+          (row.name_key === null
+            ? this.countsForCustomer(match, subject)
+            : row.name_key === key),
       )
     ) {
-      this.addStudent(
-        instructorId,
-        match.person.customerId,
-        match.studentName,
-        match.person.nameKey,
-      );
+      this.addStudent(instructorId, subject, match.studentName, key);
     }
     return Promise.resolve({
       outcome: 'matched',

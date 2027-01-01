@@ -31,7 +31,7 @@ $$;
 insert into document_assignments (id, template_id, subject_type, subject_id, status, form_version, signer_email, signer_name, field_values, completed_at) values
   ('55555555-5555-4555-8555-555555555c01', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777c02', 'completed', 1, 'Parent-LW@example.com', 'Pat Parent', '{"participant_name": "Kid  One"}', '2026-11-01Z'),
   ('55555555-5555-4555-8555-555555555c02', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777c02', 'completed', 1, 'parent-lw@example.com', 'Pat Parent', '{"participant_name": "Kid Two"}', '2026-11-02Z'),
-  ('55555555-5555-4555-8555-555555555c03', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777c01', 'completed', 1, 'ada-lw@example.com', 'Ada Class', '{}', '2026-11-03Z'),
+  ('55555555-5555-4555-8555-555555555c03', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777c01', 'completed', 1, 'ada-lw@example.com', 'Ada Class', '{"participant_name": "Ada Class"}', '2026-11-03Z'),
   ('55555555-5555-4555-8555-555555555c04', '33333333-3333-4333-8333-333333333c02', 'customer', '77777777-7777-4777-8777-777777777c03', 'completed', 1, 'sam-lw@example.com', 'Sam Twin', '{}', '2026-11-04Z'),
   ('55555555-5555-4555-8555-555555555c05', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777c02', 'archived', 1, 'parent-lw@example.com', 'Pat Parent', '{"participant_name": "Kid Three"}', '2026-11-05Z'),
   ('55555555-5555-4555-8555-555555555c06', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777c02', 'completed', 1, 'parent-lw@example.com', 'Pat Parent', '{"participant_name": "Kid One"}', '2027-01-09 04:59Z');
@@ -262,6 +262,92 @@ begin
     '77777777-7777-4777-8777-777777777c02', 'kid one');
   if r ->> 'outcome' <> 'voided' then
     raise exception 'a student on a voided lesson was picked: %', r;
+  end if;
+end
+$$;
+
+insert into customers (id, shopify_customer_id, first_name, last_name, email, created_at, shopify_deleted_at) values
+  ('77777777-7777-4777-8777-777777777d01', 6201, 'Dan', 'Rowe', 'fam-lw@example.com', '2020-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d02', 6202, 'Kim', 'Rowe', 'fam-lw@example.com', '2021-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d03', 6203, 'Gia', 'Guard', 'gia-lw@example.com', '2020-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d04', 6204, 'Lia', 'Sib', 'Sib-LW@example.com', '2020-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d05', 6205, 'Max', 'Sib', 'sib-lw@example.com', '2021-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d06', 6206, 'Ann', 'Lee', 'ann-lw@example.com', '2020-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d07', 6207, 'Wu', 'Wide', 'wide-lw@example.com', '2020-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d08', 6208, 'Zoe', 'Acc', 'zoe-lw@example.com', '2020-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d09', 6209, 'Jo', 'Form', 'jo-lw@example.com', '2020-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d10', 6210, 'Pa', 'Form', 'jo-lw@example.com', '2021-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d11', 6211, 'Nia', 'None', 'nia-lw@example.com', '2020-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d12', 6212, 'Del', 'Old', 'del-lw@example.com', '2020-01-01Z', '2026-06-01Z'),
+  ('77777777-7777-4777-8777-777777777d13', 6213, 'Del', 'Old', 'del-lw@example.com', '2021-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d14', 6214, 'Hal', 'Gone', 'hal-lw@example.com', '2020-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d15', 6215, 'Amy', 'Same', 'amy-lw@example.com', '2020-01-01Z', null),
+  ('77777777-7777-4777-8777-777777777d16', 6216, 'Amy', 'Same', 'AMY-lw@example.com ', '2021-01-01Z', null);
+insert into class_participants (class_id, customer_id)
+select '44444444-4444-4444-8444-444444444c01', id from customers
+ where id between '77777777-7777-4777-8777-777777777d01' and '77777777-7777-4777-8777-777777777d15'
+   and id not in ('77777777-7777-4777-8777-777777777d12');
+insert into document_assignments (id, template_id, subject_type, subject_id, status, form_version, signer_email, signer_name, field_values, completed_at, source, external_id) values
+  ('55555555-5555-4555-8555-555555555e01', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777d01', 'completed', 11, 'fam-lw@example.com', 'Kim Rowe', '{"participant_name": "Kim Rowe", "guardian_name": "Dan Rowe"}', '2026-12-01Z', 'ssms', null),
+  ('55555555-5555-4555-8555-555555555e02', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777d03', 'completed', 11, 'gia-lw@example.com', 'Gia Guard', '{"participant_name": "Tot Guard", "guardian_name": "Gia Guard"}', '2026-12-01Z', 'ssms', null),
+  ('55555555-5555-4555-8555-555555555e03', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777d04', 'completed', 11, 'SIB-lw@example.com', 'Lia Sib', '{"participant_name": "Lia Sib"}', '2026-12-01Z', 'ssms', null),
+  ('55555555-5555-4555-8555-555555555e04', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777d06', 'completed', 11, 'ann-lw@example.com', 'ANN    lee', '{"participant_name": "  ANN    lee "}', '2026-12-01Z', 'ssms', null),
+  ('55555555-5555-4555-8555-555555555e05', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777d07', 'completed', 11, 'wide-lw@example.com', 'Ｗｕ Ｗｉｄｅ', '{"participant_name": "Ｗｕ Ｗｉｄｅ"}', '2026-12-01Z', 'ssms', null),
+  ('55555555-5555-4555-8555-555555555e06', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777d08', 'completed', 11, 'zoe-lw@example.com', 'Zoë Acc', '{"participant_name": "Zoë Acc"}', '2026-12-01Z', 'ssms', null),
+  ('55555555-5555-4555-8555-555555555e07', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777d09', 'completed', null, 'jo-lw@example.com', 'Jo Form', '{"participantName": "Jo Form", "email": "jo-lw@example.com", "guardianName": "Pa Form"}', '2026-12-01Z', 'jotform', 'ci-lw-1'),
+  ('55555555-5555-4555-8555-555555555e08', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777d11', 'completed', 1, 'nia-lw@example.com', 'Nia None', '{}', '2026-12-01Z', 'ssms', null),
+  ('55555555-5555-4555-8555-555555555e09', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777d12', 'completed', 11, 'del-lw@example.com', 'Del Old', '{"participant_name": "Del Old"}', '2026-12-01Z', 'ssms', null),
+  ('55555555-5555-4555-8555-555555555e10', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777dff', 'completed', 11, 'hal-lw@example.com', 'Hal Gone', '{"participant_name": "Hal Gone"}', '2026-12-01Z', 'ssms', null),
+  ('55555555-5555-4555-8555-555555555e11', pg_temp.waiver(), 'customer', '77777777-7777-4777-8777-777777777d15', 'completed', 11, 'amy-lw@example.com', 'Amy Same', '{"participant_name": "Amy Same"}', '2026-12-01Z', 'ssms', null);
+
+do $$
+declare
+  v_signed text[];
+  r jsonb;
+begin
+  select array_agg(distinct c.first_name || ' ' || c.last_name || '#' || right(c.id::text, 3))
+    into v_signed
+    from club_waiver_signatures((
+           select jsonb_agg(jsonb_build_object('customerId', id))
+             from customers
+            where id between '77777777-7777-4777-8777-777777777d01' and '77777777-7777-4777-8777-777777777d16')) s
+    join customers c on c.id = s.customer_id;
+  if v_signed is distinct from array['Ann Lee#d06', 'Del Old#d13', 'Hal Gone#d14', 'Jo Form#d09', 'Kim Rowe#d02', 'Lia Sib#d04'] then
+    raise exception 'class customers counted as signed were %', v_signed;
+  end if;
+
+  r := instructor_waiver_email_check('22222222-2222-4222-8222-222222222c01', 'nia-lw@example.com', 'Nia None', 100, 3600);
+  if r <> '{"outcome": "no_match"}'::jsonb then
+    raise exception 'a waiver without a participant name matched the email check: %', r;
+  end if;
+  r := instructor_waiver_email_check('22222222-2222-4222-8222-222222222c01', 'fam-lw@example.com', 'Dan Rowe', 100, 3600);
+  if r <> '{"outcome": "no_match"}'::jsonb then
+    raise exception 'a guardian name matched the email check: %', r;
+  end if;
+  r := instructor_waiver_email_check('22222222-2222-4222-8222-222222222c01', 'jo-lw@example.com', 'Pa Form', 100, 3600);
+  if r <> '{"outcome": "no_match"}'::jsonb then
+    raise exception 'a Jotform guardian name matched the email check: %', r;
+  end if;
+
+  r := instructor_waiver_email_check('22222222-2222-4222-8222-222222222c01', 'ann-lw@example.com', 'ann lee', 100, 3600);
+  if r ->> 'outcome' <> 'matched'
+     or (select count(*) from instructor_student_people('22222222-2222-4222-8222-222222222c01', null, array['ann lee'], null, 100)) <> 1 then
+    raise exception 'an email check on a signed class customer did not keep one person: %', r;
+  end if;
+
+  r := instructor_waiver_email_check('22222222-2222-4222-8222-222222222c01', 'amy-lw@example.com', 'Amy Same', 100, 3600);
+  if r ->> 'outcome' <> 'matched' or r ->> 'customer_id' <> '77777777-7777-4777-8777-777777777d15' then
+    raise exception 'the email check did not find the ambiguous student: %', r;
+  end if;
+  select array_agg(coalesce(p.name_key, '-') || '|' || coalesce(to_char(s.signed_at at time zone 'UTC', 'YYYY-MM-DD'), 'waiting') order by p.name_key nulls first)
+    into v_signed
+    from instructor_student_people('22222222-2222-4222-8222-222222222c01', null, array['amy same'], null, 100) p
+    left join club_waiver_signatures(jsonb_build_array(
+                jsonb_build_object('customerId', '77777777-7777-4777-8777-777777777d15'),
+                jsonb_build_object('customerId', '77777777-7777-4777-8777-777777777d15', 'nameKey', 'amy same'))) s
+      on s.customer_id = p.customer_id and s.name_key is not distinct from p.name_key;
+  if v_signed is distinct from array['-|waiting', 'amy same|2026-12-01'] then
+    raise exception 'after the email check the ambiguous student was %', v_signed;
   end if;
 end
 $$;

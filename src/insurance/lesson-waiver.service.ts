@@ -279,11 +279,10 @@ export class LessonWaiverService {
         customerIds: [outcome.customer_id],
         limit: NAME_MATCH_LIMIT,
       });
-      const row = rows.find(
-        (r) =>
-          r.customer_id === outcome.customer_id &&
-          (r.name_key === null || r.name_key === outcome.name_key),
-      );
+      const mine = rows.filter((r) => r.customer_id === outcome.customer_id);
+      const row =
+        mine.find((r) => r.name_key === outcome.name_key) ??
+        mine.find((r) => r.name_key === null);
       if (row) {
         const signatures = await this.signaturesOf([personOf(row)]);
         student = this.option(

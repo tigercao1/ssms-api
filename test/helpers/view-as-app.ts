@@ -91,7 +91,7 @@ export async function startViewAsApp() {
   const writes: string[] = [];
   const ends: { id: string; reason: string }[] = [];
   const env = { admins: ALLOWED_ADMIN_IDS };
-  const failures = { end: false };
+  const failures = { end: false, auth: false };
   const endSession = (session: FakeViewAsSession, reason: string) => {
     session.ended = true;
     session.endReason = session.expired ? 'expired' : reason;
@@ -209,6 +209,9 @@ export async function startViewAsApp() {
       admin: {
         getUserById: (id: string) => {
           userLookups.push(id);
+          if (failures.auth) {
+            return Promise.reject(new Error('auth down'));
+          }
           const user = users.get(id);
           return Promise.resolve(
             user
@@ -314,6 +317,7 @@ export async function startViewAsApp() {
       writes.length = 0;
       ends.length = 0;
       failures.end = false;
+      failures.auth = false;
       audit.entries.length = 0;
       env.admins = ALLOWED_ADMIN_IDS;
       rows.instructor = {

@@ -292,6 +292,22 @@ describe('View as over HTTP', () => {
       ]);
     });
 
+    it('as permission_lost when the sign-in ended because the admin lost the role', async () => {
+      const session = ctx.startSession({ signedOut: true });
+      expect(
+        await refusedWith(() => {
+          ctx.users.get(ADMIN)!.app_metadata = {};
+        }, session),
+      ).toEqual([{ id: session.id, reason: 'permission_lost' }]);
+    });
+
+    it('as signed_out when the admin check is unavailable after a sign-out', async () => {
+      const session = ctx.startSession({ signedOut: true });
+      ctx.failures.auth = true;
+      expectEnded(await meAs(session.id));
+      expect(ctx.ends).toEqual([{ id: session.id, reason: 'signed_out' }]);
+    });
+
     it('when the env var no longer lists the admin or is empty', async () => {
       const reasons = [
         ...(await refusedWith(() => {

@@ -174,6 +174,13 @@ export class ViewAsService extends ViewAsResolver {
     ) {
       throw viewAsEnded();
     }
+    if (session.state === 'signed_out') {
+      return this.refuseAndEnd(
+        sessionId,
+        actor.sub,
+        (await this.stillPermitted(actor)) ? 'signed_out' : 'permission_lost',
+      );
+    }
     if (session.state !== 'live') {
       return this.refuseAndEnd(sessionId, actor.sub, session.state);
     }
@@ -225,6 +232,14 @@ export class ViewAsService extends ViewAsResolver {
       Boolean(user.email_confirmed_at) &&
       admins.has(user.id.toLowerCase())
     );
+  }
+
+  private async stillPermitted(actor: SupabaseJwtPayload): Promise<boolean> {
+    try {
+      return await this.permittedActor(actor);
+    } catch {
+      return true;
+    }
   }
 
   private async refuseAndEnd(

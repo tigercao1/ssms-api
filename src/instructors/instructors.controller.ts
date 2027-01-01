@@ -10,6 +10,7 @@ import {
 import { CurrentUser } from '../auth/current-user.decorator';
 import { EmailVerifiedGuard } from '../auth/email-verified.guard';
 import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
+import { ViewAsReadable } from '../view-as/view-as.http';
 import type { SupabaseJwtPayload } from '../auth/jwt-payload.interface';
 import { BioDraftDto } from './dto/bio-draft.dto';
 import { UpdateOwnInstructorProfileDto } from './dto/update-own-instructor-profile.dto';
@@ -45,7 +46,11 @@ export class InstructorsController {
    * `pending` row; subsequent calls return the same row (idempotent).
    */
   @Get()
+  @ViewAsReadable()
   getMe(@CurrentUser() user: SupabaseJwtPayload): Promise<InstructorProfile> {
+    if (user.view_as) {
+      return this.instructors.getForUser(user.sub);
+    }
     return this.instructors.getOrCreateForUser(
       user.sub,
       user.email ?? '',
@@ -66,6 +71,7 @@ export class InstructorsController {
   }
 
   @Get('calendar')
+  @ViewAsReadable()
   getCalendarStatus(
     @CurrentUser() user: SupabaseJwtPayload,
   ): Promise<InstructorCalendarStatus> {
@@ -74,6 +80,7 @@ export class InstructorsController {
 
   /** Remaining bio refine / translate requests in the rolling 24 h window. */
   @Get('bio/ai-usage')
+  @ViewAsReadable()
   getBioAiUsage(@CurrentUser() user: SupabaseJwtPayload): Promise<BioAiUsage> {
     return this.bioDrafts.getUsage(user.sub);
   }

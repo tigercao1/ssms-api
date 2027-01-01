@@ -117,6 +117,9 @@ export abstract class FormAdminRepository {
     toCustomerId: string,
   ): Promise<boolean>;
   abstract customerSignatures(customerId: string): Promise<SignedDocumentRow[]>;
+  abstract existingInstructorWaiverCode(
+    instructorId: string,
+  ): Promise<string | null>;
   abstract instructorWaiverCode(instructorId: string): Promise<string>;
 }
 
@@ -344,6 +347,18 @@ export class SupabaseFormAdminRepository extends FormAdminRepository {
       has_signed_copy: row.signed_key !== null,
       source: row.source,
     }));
+  }
+
+  async existingInstructorWaiverCode(
+    instructorId: string,
+  ): Promise<string | null> {
+    const { data, error } = (await this.supabase
+      .from('instructor_waiver_codes')
+      .select('code')
+      .eq('instructor_id', instructorId)
+      .maybeSingle()) as DbResult<{ code: string }>;
+    check(error, 'load existing instructor waiver code');
+    return data?.code ?? null;
   }
 
   async instructorWaiverCode(instructorId: string): Promise<string> {

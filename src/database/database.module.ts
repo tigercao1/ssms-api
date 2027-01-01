@@ -6,6 +6,7 @@ import {
   MAX_CONCURRENT_REQUESTS_ENV,
   parseMaxConcurrentRequests,
 } from './concurrency-limited-fetch';
+import { readOnlyWhileViewingAs } from '../view-as/read-only-client';
 import { SUPABASE_CLIENT } from './supabase-client.token';
 
 /**
@@ -28,12 +29,14 @@ import { SUPABASE_CLIENT } from './supabase-client.token';
         const maxConcurrent = parseMaxConcurrentRequests(
           config.get<string>(MAX_CONCURRENT_REQUESTS_ENV),
         );
-        return createClient(url, secretKey, {
-          auth: { persistSession: false, autoRefreshToken: false },
-          ...(maxConcurrent === null
-            ? {}
-            : { global: { fetch: concurrencyLimitedFetch(maxConcurrent) } }),
-        });
+        return readOnlyWhileViewingAs(
+          createClient(url, secretKey, {
+            auth: { persistSession: false, autoRefreshToken: false },
+            ...(maxConcurrent === null
+              ? {}
+              : { global: { fetch: concurrencyLimitedFetch(maxConcurrent) } }),
+          }),
+        );
       },
     },
   ],

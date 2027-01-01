@@ -2,6 +2,7 @@ import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DatabaseModule } from './database.module';
+import { enterViewAs, runInViewAsScope } from '../view-as/view-as-context';
 import { SUPABASE_CLIENT } from './supabase-client.token';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -77,6 +78,30 @@ describe('DatabaseModule', () => {
     expect(global.fetch).toHaveBeenCalledTimes(2);
     release[1]();
     await done;
+  });
+
+  it('refuses writes without a request while an admin views as someone', async () => {
+    const client = await clientWith({});
+    const identity = {
+      sessionId: 's',
+      actorUserId: 'a',
+      targetUserId: 't',
+      targetInstructorId: 'i',
+    };
+    const reads = runInViewAsScope(() => {
+      enterViewAs(identity);
+      expect(() => client.from('instructors').insert({ id: 'x' })).toThrow(
+        'Nothing can be changed while viewing as someone else',
+      );
+      expect(() => client.rpc('instructor_waiver_code')).toThrow(
+        'Nothing can be changed while viewing as someone else',
+      );
+      return queryTwice(client);
+    });
+    await settle();
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    release.forEach((r) => r());
+    await reads;
   });
 
   it('refuses to boot with an invalid cap', async () => {

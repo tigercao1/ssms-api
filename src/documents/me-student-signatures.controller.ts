@@ -3,6 +3,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { EmailVerifiedGuard } from '../auth/email-verified.guard';
 import type { SupabaseJwtPayload } from '../auth/jwt-payload.interface';
 import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
+import { ViewAsReadable } from '../view-as/view-as.http';
 import { StudentSignaturesQueryDto } from './dto/form.dto';
 import type { StudentSignature } from './form-templates.types';
 import { SignatureLookupsService } from './signature-lookups.service';
@@ -18,6 +19,7 @@ export class MeStudentSignaturesController {
   constructor(private readonly lookups: SignatureLookupsService) {}
 
   @Get()
+  @ViewAsReadable()
   list(
     @Query() query: StudentSignaturesQueryDto,
     @CurrentUser() user: SupabaseJwtPayload,

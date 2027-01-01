@@ -512,6 +512,10 @@ export class InMemoryFormAdminRepository extends FormAdminRepository {
     return Promise.resolve(true);
   }
 
+  existingInstructorWaiverCode(instructorId: string): Promise<string | null> {
+    return Promise.resolve(this.waiverCodes.get(instructorId) ?? null);
+  }
+
   instructorWaiverCode(instructorId: string): Promise<string> {
     let code = this.waiverCodes.get(instructorId);
     if (!code) {

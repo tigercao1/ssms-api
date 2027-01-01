@@ -1,4 +1,8 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { SeasonsService } from '../seasons/seasons.service';
 import type { OnboardingLockReason } from './documents.types';
 import { FormAdminRepository } from './form-admin.repository';
@@ -12,6 +16,8 @@ export const WAIVER_LINK_DEACTIVATED =
   'Your account is inactive, so your waiver link is not available';
 export const WAIVER_LINK_ONBOARDING_INCOMPLETE =
   'Finish your onboarding documents and membership cards to open your waiver link';
+export const WAIVER_LINK_NOT_CREATED =
+  'This waiver link has not been opened yet';
 
 const LOCK_MESSAGES: Record<OnboardingLockReason, string> = {
   pending_approval: WAIVER_LINK_PENDING,
@@ -33,7 +39,7 @@ export class MeWaiverLinkService {
     private readonly forms: FormAdminRepository,
   ) {}
 
-  async waiverLink(authUserId: string): Promise<WaiverLink> {
+  async waiverLink(authUserId: string, create = true): Promise<WaiverLink> {
     const instructor = await this.me.instructorFor(authUserId);
     const reason = await this.me.onboardingLockFor(
       instructor,
@@ -42,6 +48,16 @@ export class MeWaiverLinkService {
     if (reason) {
       throw new ForbiddenException({ message: LOCK_MESSAGES[reason], reason });
     }
-    return { code: await this.forms.instructorWaiverCode(instructor.id) };
+    if (create) {
+      return { code: await this.forms.instructorWaiverCode(instructor.id) };
+    }
+    const code = await this.forms.existingInstructorWaiverCode(instructor.id);
+    if (code === null) {
+      throw new NotFoundException({
+        message: WAIVER_LINK_NOT_CREATED,
+        reason: 'not_created',
+      });
+    }
+    return { code };
   }
 }

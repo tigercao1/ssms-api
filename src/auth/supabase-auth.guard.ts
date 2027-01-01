@@ -18,6 +18,14 @@ import {
 } from './api-token-authenticator';
 import { AuthFailureLimiter } from './auth-failure-limiter';
 import { SESSION_ONLY_KEY } from './session-only.decorator';
+import type { SupabaseJwtPayload } from './jwt-payload.interface';
+import {
+  hasViewAsHeader,
+  viewAsEnded,
+  viewAsHeader,
+  viewAsModeOf,
+} from '../view-as/view-as.http';
+import { ViewAsResolver } from '../view-as/view-as-resolver';
 
 const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
@@ -52,6 +60,7 @@ export class SupabaseAuthGuard extends AuthGuard('supabase-jwt') {
     @Optional() private readonly apiTokens?: ApiTokenAuthenticator,
     @Optional() options?: AuthModuleOptions,
     @Optional() private readonly failures?: AuthFailureLimiter,
+    @Optional() private readonly viewAs?: ViewAsResolver,
   ) {
     super(options);
   }
@@ -66,8 +75,9 @@ export class SupabaseAuthGuard extends AuthGuard('supabase-jwt') {
         throw tooManyFailures(context, retryAfter);
       }
     }
+    let activated: boolean;
     try {
-      return credential?.startsWith(API_TOKEN_PREFIX)
+      activated = credential?.startsWith(API_TOKEN_PREFIX)
         ? await this.activateWithApiToken(context, request, credential)
         : await (super.canActivate(context) as Promise<boolean>);
     } catch (error) {
@@ -76,6 +86,20 @@ export class SupabaseAuthGuard extends AuthGuard('supabase-jwt') {
       }
       throw error;
     }
+    if (
+      activated &&
+      hasViewAsHeader(request) &&
+      viewAsModeOf(this.reflector, context) !== 'exit'
+    ) {
+      if (!this.viewAs) {
+        throw viewAsEnded();
+      }
+      request.user = await this.viewAs.resolve(
+        viewAsHeader(request),
+        request.user as SupabaseJwtPayload,
+      );
+    }
+    return activated;
   }
 
   private async activateWithApiToken(

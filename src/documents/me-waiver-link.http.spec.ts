@@ -11,6 +11,7 @@ import {
   InMemoryDocumentSubjectsRepository,
   InMemoryDocumentTemplatesRepository,
   startDocumentsApp,
+  VIEWING_AUTH,
 } from '../../test/helpers/documents-fakes';
 import { InMemoryCustomersRepository } from '../../test/helpers/customers-fakes';
 import { InMemoryFormAdminRepository } from '../../test/helpers/form-signing-fakes';
@@ -83,6 +84,22 @@ describe('GET /me/students/waiver-link', () => {
     expect(first.body).toEqual({ code: forms.waiverCodes.get(me.id) });
     expect(second.body).toEqual(first.body);
     expect((first.body as { code: string }).code).not.toContain(me.id);
+  });
+
+  it('shows an existing code but never creates one while an admin views as the instructor', async () => {
+    const me = subjects.seedInstructor({ auth_user_id: INSTRUCTOR_USER_ID });
+    const viewing = () =>
+      request(app.getHttpServer())
+        .get('/me/students/waiver-link')
+        .set('authorization', VIEWING_AUTH);
+
+    const before = await viewing().expect(404);
+    expect(before.body).toMatchObject({ reason: 'not_created' });
+    expect(forms.waiverCodes.size).toBe(0);
+
+    const code = await forms.instructorWaiverCode(me.id);
+    await viewing().expect(200, { code });
+    expect(forms.waiverCodes.size).toBe(1);
   });
 
   it('gives each instructor their own code', async () => {

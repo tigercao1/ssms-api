@@ -57,6 +57,8 @@ export const ADMIN_AUTH = 'Bearer jwt-admin';
 /** Verified-email instructor whose `auth_user_id` is {@link INSTRUCTOR_USER_ID}. */
 export const INSTRUCTOR_AUTH = 'Bearer jwt-instructor';
 export const UNVERIFIED_AUTH = 'Bearer jwt-unverified';
+export const VIEWING_AUTH = 'Bearer jwt-viewing';
+export const VIEW_AS_SESSION_ID = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b';
 
 class FakeDocumentsJwtGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
@@ -70,6 +72,14 @@ class FakeDocumentsJwtGuard implements CanActivate {
       email: `${who}@example.com`,
       email_confirmed_at: who === 'unverified' ? null : '2026-01-01T00:00:00Z',
       app_metadata: who === 'admin' ? { role: 'admin' } : {},
+      ...(who === 'viewing'
+        ? {
+            view_as: {
+              session_id: VIEW_AS_SESSION_ID,
+              actor_user_id: ADMIN_USER_ID,
+            },
+          }
+        : {}),
     };
     return true;
   }

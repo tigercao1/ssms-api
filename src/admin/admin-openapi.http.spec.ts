@@ -93,15 +93,20 @@ describe('GET /admin/openapi.json', () => {
         .filter(([, op]) => op['x-session-only'] === true)
         .map(([method]) => `${method.toUpperCase()} ${path}`),
     );
-    expect(sessionOnly.sort()).toEqual([
-      'DELETE /admin/api-tokens/{id}',
-      'GET /admin/api-tokens',
-      'GET /admin/google/connect',
-      'PATCH /admin/instructors/{id}/email',
-      'PATCH /admin/users/{id}/role',
-      'POST /admin/api-tokens',
-      'POST /admin/api-tokens/{id}/rotate',
-    ]);
+    expect(sessionOnly.sort()).toEqual(
+      [
+        'DELETE /admin/api-tokens/{id}',
+        'GET /admin/api-tokens',
+        'GET /admin/google/connect',
+        'PATCH /admin/instructors/{id}/email',
+        'PATCH /admin/users/{id}/role',
+        'POST /admin/api-tokens',
+        'POST /admin/api-tokens/{id}/rotate',
+        'DELETE /admin/view-as/{id}',
+        'GET /admin/view-as',
+        'POST /admin/view-as',
+      ].sort(),
+    );
     expect(operation('/admin/users/{id}/role', 'patch')?.description).toMatch(
       /API tokens get 403/,
     );

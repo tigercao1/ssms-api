@@ -13,6 +13,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { EmailVerifiedGuard } from '../auth/email-verified.guard';
 import type { SupabaseJwtPayload } from '../auth/jwt-payload.interface';
 import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
+import { ViewAsReadable } from '../view-as/view-as.http';
 import {
   InsuranceSeasonQueryDto,
   RegisterLessonDto,
@@ -32,6 +33,7 @@ export class MeInsuranceController {
   constructor(private readonly insurance: MeInsuranceService) {}
 
   @Get()
+  @ViewAsReadable()
   overview(
     @Query() query: InsuranceSeasonQueryDto,
     @CurrentUser() user: SupabaseJwtPayload,

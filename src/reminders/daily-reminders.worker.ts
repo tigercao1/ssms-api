@@ -24,6 +24,7 @@ import {
   type ReminderPartOutcome,
 } from './daily-reminder-runs.repository';
 import { runsBackgroundWorkers } from '../config/process-group';
+import { ViewAsService } from '../view-as/view-as.service';
 
 export const REMINDERS_ENABLED_KEY = 'REMINDERS_SCHEDULE_ENABLED';
 export const REMINDERS_HOUR_KEY = 'REMINDERS_HOUR_TORONTO';
@@ -48,6 +49,7 @@ export interface DailyRemindersSummary {
   certifications: ReminderPart<CertificationExpiryResult>;
   invites: ReminderPart<InviteRemindersOutcome>;
   exports: ReminderPart<DocumentExportRetentionResult>;
+  viewAs: ReminderPart<{ ended: number }>;
 }
 
 export type DailyRemindersTick =
@@ -87,6 +89,7 @@ export class DailyRemindersWorker implements OnModuleInit, OnModuleDestroy {
     private readonly invites: InviteRemindersService,
     private readonly seasons: SeasonsService,
     private readonly exportRetention: DocumentExportRetentionService,
+    private readonly viewAs: ViewAsService,
   ) {}
 
   scheduled(): boolean {
@@ -219,7 +222,13 @@ export class DailyRemindersWorker implements OnModuleInit, OnModuleDestroy {
     if (!lease.holds()) {
       return null;
     }
-    return { day, documents, certifications, invites, exports };
+    const viewAs = await part(async () => ({
+      ended: await this.viewAs.endExpired(),
+    }));
+    if (!lease.holds()) {
+      return null;
+    }
+    return { day, documents, certifications, invites, exports, viewAs };
   }
 
   private async remindInvites(
@@ -316,7 +325,8 @@ export function summaryLine(summary: DailyRemindersSummary): string {
         ? `${season}: ${delivery.sent}/${delivery.candidates} due reminded, ${delivery.failed.length} failed, ${delivery.skipped} skipped, ${delivery.needsReview.length} need review;`
         : 'skipped: no current season;',
     ),
-    describePart('exports', summary.exports, (r) => `${r.expired} expired`),
+    describePart('exports', summary.exports, (r) => `${r.expired} expired;`),
+    describePart('view-as', summary.viewAs, (r) => `${r.ended} expired ended`),
   ].join(' ');
 }
 

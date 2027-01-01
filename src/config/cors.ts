@@ -31,7 +31,7 @@ export function buildCorsOptions(origins: string[]): CorsOptions {
   return {
     origin: origins,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Authorization', 'Content-Type'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-View-As'],
     exposedHeaders: [
       TOTAL_COUNT_HEADER,
       NON_ASCII_NAMES_HEADER,

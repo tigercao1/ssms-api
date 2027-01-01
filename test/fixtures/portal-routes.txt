@@ -7,6 +7,7 @@ DELETE /admin/pages/:id
 DELETE /admin/payroll/periods/:id/adjustments/:adjustmentId
 DELETE /admin/reference/:type/:id
 DELETE /admin/reference/seasons/:key
+DELETE /admin/view-as/:id
 DELETE /me/instructor/photo/:slot
 GET /
 GET /admin/api-tokens
@@ -74,6 +75,7 @@ GET /admin/shopify-sync/status
 GET /admin/signatures
 GET /admin/signatures/check
 GET /admin/users/:id/role
+GET /admin/view-as
 GET /health
 GET /me/documents
 GET /me/documents/:assignmentId
@@ -176,6 +178,7 @@ POST /admin/reference/seasons
 POST /admin/shopify-sync/run
 POST /admin/signatures/:assignmentId/link
 POST /admin/signatures/jotform
+POST /admin/view-as
 POST /hooks/auth/send-email
 POST /internal/documents/reminders
 POST /internal/shopify-sync/reconcile

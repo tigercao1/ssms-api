@@ -45,6 +45,7 @@ import { PrivateStorageClient } from '../documents/private-storage.client';
 import { MailerService } from '../mailer/mailer.service';
 import { SeasonsRepository } from '../seasons/seasons.repository';
 import { SeasonsService } from '../seasons/seasons.service';
+import { ViewAsService } from '../view-as/view-as.service';
 import { DailyReminderRunsRepository } from './daily-reminder-runs.repository';
 import {
   DailyRemindersWorker,
@@ -90,6 +91,7 @@ async function build(
   );
   const storage = new InMemoryPrivateStorage();
   const mailer = new RecordingMailer();
+  const viewAs = { endExpired: jest.fn().mockResolvedValue(0) };
   const config = new ConfigService({
     DOCUMENT_REMINDERS_TOKEN: TOKEN,
     ...env,
@@ -105,6 +107,7 @@ async function build(
         DocumentExportRetentionService,
         { provide: DocumentExportsRepository, useValue: exportsRepo },
         { provide: PrivateStorageClient, useValue: storage },
+        { provide: ViewAsService, useValue: viewAs },
         DocumentRemindersAuthGuard,
         RolesGuard,
         { provide: SupabaseAuthGuard, useValue: { canActivate: () => false } },
@@ -181,6 +184,7 @@ async function build(
     subjects,
     exportsRepo,
     storage,
+    viewAs,
     otherMachine: () =>
       new DailyRemindersWorker(
         app.get(ConfigService),
@@ -190,6 +194,7 @@ async function build(
         app.get(InviteRemindersService),
         app.get(SeasonsService),
         app.get(DocumentExportRetentionService),
+        viewAs as unknown as ViewAsService,
       ),
     certifications: app.get(CertificationExpiryService),
     documents: app.get(DocumentRemindersService),
@@ -444,7 +449,7 @@ describe('DailyRemindersWorker', () => {
       'Daily reminders 2026-10-17: documents 1/1 due reminded in 1 email(s); ' +
         'certifications 1 expiring, 0 expired, 0 not sent; ' +
         'invites 2026/27: 1/1 due reminded, 0 failed, 0 skipped, 0 need review; ' +
-        'exports 0 expired',
+        'exports 0 expired; view-as 0 expired ended',
     ]);
     expect(ctx.runs.runs.get('2026-10-17')?.finished).toEqual({
       documents: { sent: 1, error: null },
@@ -471,6 +476,37 @@ describe('DailyRemindersWorker', () => {
     expect(ctx.storage.deleted).toEqual(['exports/old.zip']);
     expect(ctx.exportsRepo.rows.get(old.id)?.status).toBe('expired');
     expect(summaries()[0]).toContain('exports 1 expired');
+  });
+
+  it('ends expired view-as sessions once per daily run', async () => {
+    ctx = await build();
+    ctx.viewAs.endExpired.mockResolvedValue(2);
+
+    await expect(ctx.worker.tick()).resolves.toMatchObject({
+      outcome: 'ran',
+      summary: { viewAs: { ok: true, result: { ended: 2 } } },
+    });
+    await ctx.worker.tick();
+
+    expect(ctx.viewAs.endExpired).toHaveBeenCalledTimes(1);
+    expect(summaries()[0]).toContain('view-as 2 expired ended');
+  });
+
+  it('still sends every reminder when ending view-as sessions fails', async () => {
+    ctx = await build();
+    ctx.seedAll();
+    ctx.viewAs.endExpired.mockRejectedValueOnce(new Error('db down'));
+
+    await expect(ctx.worker.tick()).resolves.toMatchObject({
+      outcome: 'ran',
+      summary: { viewAs: { ok: false, error: 'db down' } },
+    });
+    expect(ctx.templatesSent()).toEqual([
+      'certification.expiring',
+      'documents.reminder',
+      'invite.reminder',
+    ]);
+    expect(summaries()[0]).toContain('view-as FAILED (db down)');
   });
 
   it('still sends every reminder when export retention fails', async () => {

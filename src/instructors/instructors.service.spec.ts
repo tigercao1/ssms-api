@@ -428,6 +428,20 @@ describe('InstructorsService', () => {
     });
   });
 
+  describe('getForUser', () => {
+    it('returns an existing profile and 404s without creating a row or emailing', async () => {
+      repo.rows.push(makeRow({ id: 'inst-1', auth_user_id: 'auth-1' }));
+      await expect(service.getForUser('auth-1')).resolves.toMatchObject({
+        id: 'inst-1',
+      });
+      await expect(service.getForUser('auth-2')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(repo.insertCalls).toBe(0);
+      expect(mailer.send).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getProfileById', () => {
     it('returns the rich profile with relations, certifications and trainer status', async () => {
       repo.rows.push(makeRow({ id: 'inst-1', display_name_en: 'Jane' }));

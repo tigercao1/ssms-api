@@ -31,6 +31,7 @@ import { DocumentsModule } from './documents/documents.module';
 import { ShopifyWebhooksModule } from './shopify-webhooks/shopify-webhooks.module';
 import { RemindersModule } from './reminders/reminders.module';
 import { BugReportsModule } from './bug-reports/bug-reports.module';
+import { ViewAsModule } from './view-as/view-as.module';
 
 @Module({
   imports: [
@@ -66,6 +67,7 @@ import { BugReportsModule } from './bug-reports/bug-reports.module';
     AuthHooksModule,
     RemindersModule,
     BugReportsModule,
+    ViewAsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

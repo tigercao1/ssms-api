@@ -146,6 +146,42 @@ describe('SigningAppModule', () => {
     expect(storage.objects.size).toBe(1);
   });
 
+  it('ignores X-View-As on the public signing routes', async () => {
+    const form = await request(app.getHttpServer())
+      .get(`/sign/forms/${SLUG}?lang=en`)
+      .set('X-View-As', randomUUID())
+      .expect(200);
+    expect(form.body).toMatchObject({ slug: SLUG, lang: 'en', version: 1 });
+    expect(form.headers['cache-control']).not.toBe('no-store');
+
+    const png = `data:image/png;base64,${signaturePng().toString('base64')}`;
+    await request(app.getHttpServer())
+      .post(`/sign/forms/${SLUG}/complete`)
+      .set('X-View-As', 'not-a-session')
+      .send({
+        lang: 'en',
+        version: 1,
+        consent: true,
+        answers: {
+          participant_name: 'Mia Chen',
+          email: 'mia@example.com',
+          date: '2026-12-20',
+        },
+        signatures: { participant_signature: png },
+      })
+      .expect(201);
+    expect(forms.signed).toHaveLength(1);
+
+    const preflight = await request(app.getHttpServer())
+      .options(`/sign/forms/${SLUG}/complete`)
+      .set('Origin', SIGN_ORIGIN)
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'content-type,x-view-as');
+    expect(preflight.headers['access-control-allow-headers']).toBe(
+      'Content-Type',
+    );
+  });
+
   it('allows cross-origin requests from CORS_ALLOWED_ORIGINS only', async () => {
     const allowed = await request(app.getHttpServer())
       .options(`/sign/forms/${SLUG}/complete`)

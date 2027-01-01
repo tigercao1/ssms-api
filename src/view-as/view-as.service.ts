@@ -68,16 +68,17 @@ function sessionIdOf(actor: SupabaseJwtPayload): string | null {
 
 @Injectable()
 export class ViewAsService extends ViewAsResolver {
-  private readonly admins: Set<string>;
-
   constructor(
-    config: ConfigService,
+    private readonly config: ConfigService,
     private readonly repo: ViewAsRepository,
     private readonly audit: AuditService,
     @Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient,
   ) {
     super();
-    this.admins = parseViewAsAdminEmails(config.get(VIEW_AS_ADMIN_EMAILS));
+  }
+
+  private admins(): Set<string> {
+    return parseViewAsAdminEmails(this.config.get(VIEW_AS_ADMIN_EMAILS));
   }
 
   async allowed(
@@ -162,7 +163,7 @@ export class ViewAsService extends ViewAsResolver {
       !UUID.test(sessionId) ||
       actorSessionId === null ||
       actor.app_metadata?.role !== 'admin' ||
-      this.admins.size === 0
+      this.admins().size === 0
     ) {
       throw viewAsEnded();
     }
@@ -200,8 +201,9 @@ export class ViewAsService extends ViewAsResolver {
   }
 
   private async permittedActor(actor: SupabaseJwtPayload): Promise<boolean> {
+    const admins = this.admins();
     if (
-      this.admins.size === 0 ||
+      admins.size === 0 ||
       sessionIdOf(actor) === null ||
       actor.app_metadata?.role !== 'admin'
     ) {
@@ -213,7 +215,7 @@ export class ViewAsService extends ViewAsResolver {
       isActiveAdmin(user, Date.now()) &&
       Boolean(user.email_confirmed_at) &&
       typeof user.email === 'string' &&
-      this.admins.has(user.email.trim().toLowerCase())
+      admins.has(user.email.trim().toLowerCase())
     );
   }
 

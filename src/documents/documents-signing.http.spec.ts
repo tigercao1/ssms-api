@@ -12,6 +12,7 @@ import {
   InMemoryPrivateStorage,
   startDocumentsApp,
   UNVERIFIED_AUTH,
+  VIEWING_AUTH,
 } from '../../test/helpers/documents-fakes';
 import {
   seasonsProviders,
@@ -317,6 +318,22 @@ describe('documents signing HTTP', () => {
         (again.body as { assignment: { viewedAt: string } }).assignment
           .viewedAt,
       ).toBe(viewedAt);
+    });
+
+    it('leaves the assignment unviewed when an admin views as the instructor', async () => {
+      const res = await http()
+        .get(`/me/documents/${ctx.signAssignment.id}`)
+        .set('Authorization', VIEWING_AUTH)
+        .expect(200);
+      expect(res.body).toMatchObject({
+        assignment: { status: 'assigned', viewedAt: null },
+      });
+      await open(ctx.signAssignment.id).expect(200);
+      const after = await http()
+        .get(`/me/documents/${ctx.signAssignment.id}`)
+        .set('Authorization', VIEWING_AUTH)
+        .expect(200);
+      expect(after.body).toMatchObject({ assignment: { status: 'viewed' } });
     });
 
     it('404s for another instructor, an archived assignment, an unknown id or a missing template', async () => {

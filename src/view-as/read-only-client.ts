@@ -57,14 +57,12 @@ const rpc: Rule =
 const queryBuilder = (builder: unknown) =>
   guarded(builder as object, { select: call() });
 
-const postgrestRules: Record<string, Rule> = {
+const clientRules: Record<string, Rule> = {
   from: call(queryBuilder),
   rpc,
-};
-
-const clientRules: Record<string, Rule> = {
-  ...postgrestRules,
-  schema: call((client) => guarded(client as object, postgrestRules)),
+  schema: call((client) =>
+    guarded(client as object, { from: call(queryBuilder) }),
+  ),
   storage: (storage) =>
     guarded(storage as object, {
       from: call((bucket) =>

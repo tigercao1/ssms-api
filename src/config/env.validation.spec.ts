@@ -1,3 +1,4 @@
+import { parseViewAsAdminEmails } from '../view-as/view-as-admins';
 import { validateEnv } from './env.validation';
 
 const base = {
@@ -27,5 +28,36 @@ describe('validateEnv', () => {
     const prod = { ...base, NODE_ENV: 'production', DOCS_INTERNAL_TOKEN: 't' };
     expect(validateEnv(prod)).toBe(prod);
     expect(validateEnv({ ...base, NODE_ENV: 'development' })).toBeDefined();
+  });
+
+  it('accepts VIEW_AS_ADMIN_EMAILS unset, empty or as a list of emails', () => {
+    expect(validateEnv({ ...base, VIEW_AS_ADMIN_EMAILS: '' })).toBeDefined();
+    expect(
+      validateEnv({
+        ...base,
+        VIEW_AS_ADMIN_EMAILS: ' Admin@Example.com , second@example.com,',
+      }),
+    ).toBeDefined();
+  });
+
+  it('refuses a VIEW_AS_ADMIN_EMAILS entry that is not an email, without echoing it', () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        VIEW_AS_ADMIN_EMAILS: 'admin@example.com, admin example.com',
+      }),
+    ).toThrow(
+      'VIEW_AS_ADMIN_EMAILS must be a comma-separated list of email addresses (1 invalid).',
+    );
+  });
+});
+
+describe('parseViewAsAdminEmails', () => {
+  it('lowercases and trims, and means nobody when unset or empty', () => {
+    expect([
+      ...parseViewAsAdminEmails(' Admin@Example.COM ,b@example.com,,'),
+    ]).toEqual(['admin@example.com', 'b@example.com']);
+    expect(parseViewAsAdminEmails(undefined).size).toBe(0);
+    expect(parseViewAsAdminEmails(' , ').size).toBe(0);
   });
 });

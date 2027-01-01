@@ -27,7 +27,11 @@ describe('buildCorsOptions', () => {
     const opts = buildCorsOptions(['https://portal.example']);
     expect(opts.origin).toEqual(['https://portal.example']);
     expect(opts.credentials).toBe(false);
-    expect(opts.allowedHeaders).toContain('Authorization');
+    expect(opts.allowedHeaders).toEqual([
+      'Authorization',
+      'Content-Type',
+      'X-View-As',
+    ]);
     expect(opts.exposedHeaders).toEqual([
       'X-Total-Count',
       'X-Export-Non-Ascii-Names',

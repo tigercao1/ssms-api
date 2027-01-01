@@ -101,7 +101,10 @@ describe('GET /admin/openapi.json', () => {
       'PATCH /admin/users/{id}/role',
       'POST /admin/api-tokens',
       'POST /admin/api-tokens/{id}/rotate',
-    ]);
+      'DELETE /admin/view-as/{id}',
+      'GET /admin/view-as',
+      'POST /admin/view-as',
+    ].sort());
     expect(operation('/admin/users/{id}/role', 'patch')?.description).toMatch(
       /API tokens get 403/,
     );

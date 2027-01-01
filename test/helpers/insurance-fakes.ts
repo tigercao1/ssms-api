@@ -34,6 +34,20 @@ import {
   type SubmitRequestInput,
   type SubmitRequestOutcome,
 } from '../../src/insurance/lesson-insurance.repository';
+import {
+  LessonWaiverRepository,
+  type PeopleQuery,
+  type PersonSignatureRow,
+  type SetStudentPersonOutcome,
+  type StudentPersonRow,
+  WAIVER_EMAIL_CHECK_LIMITS,
+  type WaiverEmailCheckOutcome,
+} from '../../src/insurance/lesson-waiver.repository';
+import {
+  samePerson,
+  studentNameKey,
+  type StudentPerson,
+} from '../../src/insurance/student-ref';
 import type { SeasonRow } from '../../src/seasons/seasons.repository';
 
 export const INSURANCE_ADMIN_ID = '7d0f8a1e-5b2c-4e3d-9a8b-1c2d3e4f5a6b';
@@ -699,3 +713,241 @@ export class InMemoryLessonInsuranceRepository extends LessonInsuranceRepository
 }
 
 export const NOW = '2026-10-15T16:00:00Z';
+
+export const TEST_SECRET_CONFIG = {
+  get: () => undefined,
+  getOrThrow: (key: string) => {
+    if (key !== 'SUPABASE_SECRET_KEY') {
+      throw new Error(`No ${key} in tests`);
+    }
+    return 'test-secret-key';
+  },
+};
+
+interface FakeWaiver {
+  person: StudentPerson;
+  email: string;
+  studentName: string;
+  signedAt: string;
+  status: 'completed' | 'archived';
+}
+
+interface FakeCustomer {
+  name: string;
+  email: string | null;
+  deleted: boolean;
+}
+
+const sameEmail = (a: string | null, b: string | null) =>
+  a !== null && b !== null && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+export class InMemoryLessonWaiverRepository extends LessonWaiverRepository {
+  readonly lists = new Map<string, StudentPersonRow[]>();
+  readonly waivers: FakeWaiver[] = [];
+  readonly customers = new Map<string, FakeCustomer>();
+  readonly emailChecks: {
+    instructorId: string;
+    email: string;
+    matched: boolean;
+  }[] = [];
+  readonly peopleCalls: { instructorId: string; query: PeopleQuery }[] = [];
+
+  constructor(private readonly insurance?: InMemoryLessonInsuranceRepository) {
+    super();
+  }
+
+  addStudent(
+    instructorId: string,
+    customerId: string,
+    name: string,
+    nameKey: string | null = null,
+    email: string | null = null,
+  ): StudentPerson {
+    if (nameKey === null) {
+      this.customers.set(customerId, { name, email, deleted: false });
+    }
+    this.lists.set(instructorId, [
+      ...(this.lists.get(instructorId) ?? []),
+      { customer_id: customerId, name_key: nameKey, name },
+    ]);
+    return { customerId, nameKey };
+  }
+
+  sign(
+    person: StudentPerson,
+    signedAt: string,
+    email = 'family@example.com',
+    studentName = '',
+  ): FakeWaiver {
+    const waiver: FakeWaiver = {
+      person,
+      email,
+      studentName,
+      signedAt,
+      status: 'completed',
+    };
+    this.waivers.push(waiver);
+    return waiver;
+  }
+
+  addCustomer(
+    customerId: string,
+    name: string,
+    email: string | null,
+    deleted = false,
+  ): void {
+    this.customers.set(customerId, { name, email, deleted });
+  }
+
+  unlist(instructorId: string, person: StudentPerson): void {
+    this.lists.set(
+      instructorId,
+      (this.lists.get(instructorId) ?? []).filter(
+        (row) =>
+          !samePerson(
+            { customerId: row.customer_id, nameKey: row.name_key },
+            person,
+          ),
+      ),
+    );
+  }
+
+  people(
+    instructorId: string,
+    query: PeopleQuery,
+  ): Promise<StudentPersonRow[]> {
+    this.peopleCalls.push({ instructorId, query });
+    const rows = (this.lists.get(instructorId) ?? []).filter((row) => {
+      const key = studentNameKey(row.name ?? '');
+      if (query.nameKeys === null && query.customerIds === null) {
+        return key.includes(studentNameKey(query.query ?? ''));
+      }
+      return (
+        (query.nameKeys ?? []).includes(key) ||
+        (query.customerIds ?? []).includes(row.customer_id)
+      );
+    });
+    return Promise.resolve(
+      [...rows]
+        .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''))
+        .slice(0, query.limit),
+    );
+  }
+
+  signatures(people: readonly StudentPerson[]): Promise<PersonSignatureRow[]> {
+    return Promise.resolve(
+      people.flatMap((p) =>
+        this.waivers
+          .filter(
+            (w) =>
+              w.status === 'completed' &&
+              (p.nameKey === null
+                ? this.countsForCustomer(w, p.customerId)
+                : samePerson(p, w.person) ||
+                  (w.person.customerId === p.customerId &&
+                    studentNameKey(w.studentName) === p.nameKey)),
+          )
+          .map((w) => ({
+            customer_id: p.customerId,
+            name_key: p.nameKey,
+            signed_at: w.signedAt,
+          })),
+      ),
+    );
+  }
+
+  private countsForCustomer(waiver: FakeWaiver, customerId: string): boolean {
+    const customer = this.customers.get(customerId);
+    if (!customer) {
+      return false;
+    }
+    const key = studentNameKey(customer.name);
+    const subject = this.customers.get(waiver.person.customerId);
+    const ambiguous = [...this.customers].some(
+      ([id, other]) =>
+        id !== customerId &&
+        !other.deleted &&
+        sameEmail(other.email, customer.email) &&
+        studentNameKey(other.name) === key,
+    );
+    return (
+      !ambiguous &&
+      studentNameKey(waiver.studentName) === key &&
+      (waiver.person.customerId === customerId ||
+        sameEmail(waiver.email, customer.email) ||
+        sameEmail(subject?.email ?? null, customer.email))
+    );
+  }
+
+  emailCheck(
+    instructorId: string,
+    email: string,
+    name: string,
+  ): Promise<WaiverEmailCheckOutcome> {
+    const used = this.emailChecks.filter(
+      (c) => c.instructorId === instructorId,
+    ).length;
+    if (used >= WAIVER_EMAIL_CHECK_LIMITS.perInstructor) {
+      return Promise.resolve({ outcome: 'limited' });
+    }
+    const match = this.waivers
+      .filter(
+        (w) =>
+          w.status === 'completed' &&
+          w.email.toLowerCase() === email.trim().toLowerCase() &&
+          studentNameKey(w.studentName) === studentNameKey(name),
+      )
+      .sort((a, b) => b.signedAt.localeCompare(a.signedAt))[0];
+    this.emailChecks.push({ instructorId, email, matched: Boolean(match) });
+    if (!match) {
+      return Promise.resolve({ outcome: 'no_match' });
+    }
+    const key = studentNameKey(match.studentName);
+    const subject = match.person.customerId;
+    if (
+      !(this.lists.get(instructorId) ?? []).some(
+        (row) =>
+          row.customer_id === subject &&
+          (row.name_key === null
+            ? this.countsForCustomer(match, subject)
+            : row.name_key === key),
+      )
+    ) {
+      this.addStudent(instructorId, subject, match.studentName, key);
+    }
+    return Promise.resolve({
+      outcome: 'matched',
+      customer_id: match.person.customerId,
+      name_key: key,
+      name: match.studentName,
+    });
+  }
+
+  setStudentPerson(
+    instructorId: string,
+    recordId: string,
+    studentId: string,
+    person: StudentPerson,
+  ): Promise<SetStudentPersonOutcome> {
+    const row = this.insurance?.rows.get(recordId);
+    if (!row || row.instructor_id !== instructorId || row.kind !== 'lesson') {
+      return Promise.resolve({ outcome: 'not_found' });
+    }
+    if (row.payment_status === 'voided') {
+      return Promise.resolve({ outcome: 'voided' });
+    }
+    if (!(row.students ?? []).some((s) => s.id === studentId)) {
+      return Promise.resolve({ outcome: 'no_student' });
+    }
+    row.students = (row.students ?? []).map((s) => {
+      if (s.id !== studentId) return s;
+      return {
+        id: s.id,
+        name: s.name,
+        customerId: person.customerId,
+        ...(person.nameKey && { nameKey: person.nameKey }),
+      };
+    });
+    return Promise.resolve({ outcome: 'updated', id: recordId });
+  }
+}

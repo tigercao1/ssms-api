@@ -89,6 +89,7 @@ GET /me/instructor
 GET /me/instructor/bio/ai-usage
 GET /me/instructor/calendar
 GET /me/insurance
+GET /me/insurance/students
 GET /me/lessons
 GET /me/students/signatures
 GET /me/students/waiver-link
@@ -192,7 +193,10 @@ POST /me/instructor/bio/draft
 POST /me/instructor/photo/confirm
 POST /me/instructor/photo/signed-upload-url
 POST /me/insurance/records
+POST /me/insurance/records/:id/students/:studentId/pick
 POST /me/insurance/requests
+POST /me/insurance/waiver-check
+POST /me/insurance/waiver-status
 POST /sign/forms/:slug/complete
 POST /webhooks/shopify
 PUT /admin/booking/reminder-settings

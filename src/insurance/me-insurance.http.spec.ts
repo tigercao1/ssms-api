@@ -12,6 +12,8 @@ import {
   BO_USER,
   HILL_ID,
   InMemoryLessonInsuranceRepository,
+  InMemoryLessonWaiverRepository,
+  TEST_SECRET_CONFIG,
   NOW,
   startInsuranceApp,
   UNVERIFIED_AUTH,
@@ -38,6 +40,8 @@ import { AdminInsuranceController } from './admin-insurance.controller';
 import { AdminInsuranceService } from './admin-insurance.service';
 import type { InsuranceRecord } from './insurance.presenters';
 import { LessonInsuranceRepository } from './lesson-insurance.repository';
+import { LessonWaiverRepository } from './lesson-waiver.repository';
+import { LessonWaiverService } from './lesson-waiver.service';
 import { MeInsuranceController } from './me-insurance.controller';
 import {
   INSURANCE_DEACTIVATED,
@@ -46,7 +50,6 @@ import {
   INSURANCE_REJECTED,
   MeInsuranceService,
   type MyInsurance,
-  WAIVER_UNCONFIRMED,
 } from './me-insurance.service';
 
 async function build(
@@ -78,8 +81,13 @@ async function build(
         { provide: DocumentAssignmentsRepository, useValue: assignments },
         { provide: DocumentSubjectsRepository, useValue: subjects },
         { provide: LessonInsuranceRepository, useValue: repo },
+        LessonWaiverService,
+        {
+          provide: LessonWaiverRepository,
+          useValue: new InMemoryLessonWaiverRepository(repo),
+        },
         { provide: AuditService, useValue: recordingAudit() },
-        { provide: ConfigService, useValue: { get: () => undefined } },
+        { provide: ConfigService, useValue: TEST_SECRET_CONFIG },
       ],
     }),
   );
@@ -578,7 +586,17 @@ describe('/me/insurance', () => {
         locationId: HILL_ID,
         locationName: 'CI Hill',
         locationOther: null,
-        students: [{ name: 'Ada', waiverConfirmed: true }, ...students(5)],
+        students: ['Ada', ...students(5).map((st) => st.name)].map((name) => ({
+          id: expect.any(String) as unknown,
+          name,
+          waiverConfirmed: false,
+          waiver: 'waiting',
+          signedAt: null,
+          ref: null,
+          match: 'none',
+        })),
+        waiversComplete: false,
+        missingWaivers: 6,
         studentCount: 6,
         listCents: 4000,
         amountCents: 4000,
@@ -626,23 +644,24 @@ describe('/me/insurance', () => {
       expect(ctx.repo.rows.size).toBe(0);
     });
 
-    it('400s waiver_unconfirmed with the offending indexes', async () => {
-      await register({
+    it('accepts students nobody vouched for and shows them waiting', async () => {
+      const res = await register({
         lessonDate: '2026-12-01',
         durationHours: 1,
         students: [
           { name: 'A', waiverConfirmed: true },
           { name: 'B', waiverConfirmed: false },
-          { name: 'C', waiverConfirmed: true },
-          { name: 'D', waiverConfirmed: false },
+          { name: 'C' },
         ],
-      }).expect(400, {
-        statusCode: 400,
-        code: 'waiver_unconfirmed',
-        message: WAIVER_UNCONFIRMED,
-        indexes: [1, 3],
-      });
-      expect(ctx.repo.registerCalls).toHaveLength(0);
+      }).expect(201);
+      const record = res.body as InsuranceRecord;
+      expect(record.amountCents).toBe(3000);
+      expect(record.students.map((st) => [st.name, st.waiver])).toEqual([
+        ['A', 'waiting'],
+        ['B', 'waiting'],
+        ['C', 'waiting'],
+      ]);
+      expect(record.waiversComplete).toBe(false);
     });
 
     it.each([
@@ -654,7 +673,11 @@ describe('/me/insurance', () => {
         'a 201-character name',
         { students: [{ name: 'x'.repeat(201), waiverConfirmed: true }] },
       ],
-      ['a missing waiver flag', { students: [{ name: 'A' }] }],
+      [
+        'a waiver flag that is not a boolean',
+        { students: [{ name: 'A', waiverConfirmed: 'yes' }] },
+      ],
+      ['a ref that is not a string', { students: [{ name: 'A', ref: 5 }] }],
       ['a bad date', { lessonDate: '2026-13-01' }],
       ['a missing idempotency key', { idempotencyKey: undefined }],
       ['an extra field', { amountCents: 0 }],

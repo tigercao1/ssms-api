@@ -127,9 +127,9 @@ begin
     perform pg_temp.submit(b, jsonb_build_array(
       pg_temp.lesson('2026-12-01', 1, 1),
       pg_temp.lesson('2026-12-02', 1, 1),
-      jsonb_set(pg_temp.lesson('2026-12-03', 1, 1), '{students,0,waiverConfirmed}', 'false')
+      jsonb_set(pg_temp.lesson('2026-12-03', 1, 1), '{students,0,id}', '"not-a-uuid"')
     ));
-    raise exception 'an unconfirmed waiver on lesson 3 was accepted';
+    raise exception 'a malformed student id on lesson 3 was accepted';
   exception when check_violation then null;
   end;
   begin

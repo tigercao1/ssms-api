@@ -48,7 +48,10 @@ export type InstructorApprovalStatus = 'pending' | 'approved' | 'rejected';
 
 export interface InsuranceStudent {
   name: string;
-  waiverConfirmed: boolean;
+  waiverConfirmed?: boolean;
+  id?: string;
+  customerId?: string;
+  nameKey?: string;
 }
 
 export interface InsuranceRecordRow {

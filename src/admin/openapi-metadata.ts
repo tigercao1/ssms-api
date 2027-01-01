@@ -1291,8 +1291,45 @@ export default async () => {
             },
             InsuranceStudentDto: {
               name: { required: true, type: () => String, maxLength: 200 },
-              waiverConfirmed: { required: true, type: () => Boolean },
+              waiverConfirmed: { required: false, type: () => Boolean },
+              ref: { required: false, type: () => String },
             },
+            StudentSuggestionsQueryDto: {
+              q: { required: true, type: () => String, maxLength: 200 },
+              date: { required: false, type: () => String },
+            },
+            DraftStudentDto: {
+              name: { required: true, type: () => String, maxLength: 200 },
+              ref: { required: false, type: () => String },
+            },
+            DraftLessonDto: {
+              lessonDate: { required: false, type: () => String },
+              students: {
+                required: true,
+                type: () => [
+                  t['../insurance/dto/insurance.dto'].DraftStudentDto,
+                ],
+              },
+            },
+            DraftWaiverStatusDto: {
+              lessons: {
+                required: true,
+                type: () => [
+                  t['../insurance/dto/insurance.dto'].DraftLessonDto,
+                ],
+              },
+            },
+            WaiverEmailCheckDto: {
+              email: {
+                required: true,
+                type: () => String,
+                maxLength: 320,
+                format: 'email',
+              },
+              name: { required: true, type: () => String, maxLength: 200 },
+              date: { required: false, type: () => String },
+            },
+            PickStudentDto: { ref: { required: true, type: () => String } },
             RegisterLessonDto: {
               lessonDate: { required: true, type: () => String },
               durationHours: { required: true, enum: [1, 2] },
@@ -1370,6 +1407,7 @@ export default async () => {
                 required: false,
                 enum: ['paid', 'unpaid', 'not_required', 'voided'],
               },
+              waiver: { required: false, type: () => String },
               page: { required: false, type: () => Number, minimum: 1 },
               limit: { required: false, type: () => Number, minimum: 1 },
             },

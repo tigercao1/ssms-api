@@ -12,6 +12,8 @@ import {
   BO_USER,
   HILL_ID,
   InMemoryLessonInsuranceRepository,
+  InMemoryLessonWaiverRepository,
+  TEST_SECRET_CONFIG,
   INSURANCE_ADMIN_ID,
   NOW,
   startInsuranceApp,
@@ -58,6 +60,8 @@ import {
   LessonInsuranceRepository,
   type RequestTransitionInput,
 } from './lesson-insurance.repository';
+import { LessonWaiverRepository } from './lesson-waiver.repository';
+import { LessonWaiverService } from './lesson-waiver.service';
 import { MeInsuranceController } from './me-insurance.controller';
 import {
   INSURANCE_PENDING,
@@ -68,7 +72,6 @@ import {
   NO_SEASON_FOR_DATE,
   TOO_MANY_LESSONS,
   UNKNOWN_LOCATION,
-  WAIVER_UNCONFIRMED,
 } from './me-insurance.service';
 
 async function build(approval: 'approved' | 'pending' = 'approved') {
@@ -102,8 +105,13 @@ async function build(approval: 'approved' | 'pending' = 'approved') {
         { provide: DocumentAssignmentsRepository, useValue: assignments },
         { provide: DocumentSubjectsRepository, useValue: subjects },
         { provide: LessonInsuranceRepository, useValue: repo },
+        LessonWaiverService,
+        {
+          provide: LessonWaiverRepository,
+          useValue: new InMemoryLessonWaiverRepository(repo),
+        },
         { provide: AuditService, useValue: audit },
-        { provide: ConfigService, useValue: { get: () => undefined } },
+        { provide: ConfigService, useValue: TEST_SECRET_CONFIG },
       ],
     }),
   );
@@ -185,6 +193,8 @@ describe('insurance requests', () => {
         seasonKey: '2026/27',
         paymentStatus: 'unpaid',
         totalCents: 9000,
+        waiversComplete: false,
+        missingWaivers: 6,
         lessonCount: 2,
         studentCount: 6,
         createdAt: expect.any(String) as unknown,
@@ -376,8 +386,8 @@ describe('insurance requests', () => {
       expect(ctx.repo.rows.size).toBe(0);
     });
 
-    it('400s waiver_unconfirmed with every lesson and student index', async () => {
-      await submit([
+    it('accepts students nobody vouched for and keeps the price', async () => {
+      const res = await submit([
         {
           lessonDate: '2026-12-01',
           durationHours: 1,
@@ -386,22 +396,27 @@ describe('insurance requests', () => {
             { name: 'Leo', waiverConfirmed: false },
           ],
         },
-        lessonOf('2026-12-02', 1, 1),
         {
           lessonDate: '2026-12-03',
           durationHours: 2,
-          students: students(1, false),
+          students: [{ name: 'Mia' }],
         },
-      ]).expect(400, {
-        statusCode: 400,
-        code: 'waiver_unconfirmed',
-        message: WAIVER_UNCONFIRMED,
-        indexes: [
-          { lessonIndex: 0, studentIndex: 1 },
-          { lessonIndex: 2, studentIndex: 0 },
-        ],
-      });
-      expect(ctx.repo.submitCalls).toHaveLength(0);
+      ]).expect(201);
+      const body = res.body as InsuranceRequest;
+      expect(body.totalCents).toBe(4000);
+      expect(body.waiversComplete).toBe(false);
+      expect(
+        body.lessons.flatMap((l) => l.students.map((st) => st.waiver)),
+      ).toEqual(['waiting', 'waiting', 'waiting']);
+      expect(
+        ctx.repo.submitCalls[0].lessons.flatMap((l) =>
+          l.students.map((st) => Object.keys(st).sort()),
+        ),
+      ).toEqual([
+        ['id', 'name'],
+        ['id', 'name'],
+        ['id', 'name'],
+      ]);
     });
 
     it('400s a lesson with both a ski area and another, naming it', async () => {
@@ -593,8 +608,13 @@ describe('insurance requests', () => {
             ...seasonsProviders(seasons, () => new Date(NOW)),
             AdminInsuranceService,
             { provide: LessonInsuranceRepository, useValue: repo },
+            LessonWaiverService,
+            {
+              provide: LessonWaiverRepository,
+              useValue: new InMemoryLessonWaiverRepository(repo),
+            },
             { provide: AuditService, useValue: recordingAudit() },
-            { provide: ConfigService, useValue: { get: () => undefined } },
+            { provide: ConfigService, useValue: TEST_SECRET_CONFIG },
           ],
         }),
       );

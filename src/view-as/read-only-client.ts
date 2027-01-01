@@ -9,6 +9,8 @@ export const VIEW_AS_READ_ONLY_RPCS: ReadonlySet<string> = new Set([
   'view_as_session',
   'bio_ai_usage',
   'instructor_student_signatures',
+  'instructor_student_people',
+  'club_waiver_signatures',
   'customer_latest_signatures',
   'payroll_unsettled_class_ids',
 ]);

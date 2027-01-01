@@ -6,9 +6,12 @@ import type {
   InsuranceKind,
   InsuranceRecordRow,
   InsuranceRequestRow,
-  InsuranceStudent,
   PaymentStatus,
 } from './lesson-insurance.repository';
+import type {
+  InsuranceStudentView,
+  LessonWaivers,
+} from './lesson-waiver.service';
 
 export const CAP_CENTS = 40000;
 
@@ -24,7 +27,9 @@ export interface InsuranceRecord {
   locationId: string | null;
   locationName: string | null;
   locationOther: string | null;
-  students: InsuranceStudent[];
+  students: InsuranceStudentView[];
+  waiversComplete: boolean;
+  missingWaivers: number;
   studentCount: number | null;
   listCents: number;
   amountCents: number;
@@ -61,6 +66,8 @@ export interface InsuranceRequest {
   studentCount: number;
   createdAt: string;
   paidOn: string | null;
+  waiversComplete: boolean;
+  missingWaivers: number;
   lessons: InsuranceRecord[];
 }
 
@@ -90,7 +97,11 @@ export interface InsuranceTotals {
   coverage: SeasonCoverage;
 }
 
-export function toRecord(row: InsuranceRecordRow): InsuranceRecord {
+export function toRecord(
+  row: InsuranceRecordRow,
+  waivers: LessonWaivers,
+): InsuranceRecord {
+  const { students, waiversComplete, missingWaivers } = waivers.forRecord(row);
   return {
     id: row.id,
     recordNo: row.record_no,
@@ -101,10 +112,9 @@ export function toRecord(row: InsuranceRecordRow): InsuranceRecord {
     locationId: row.location_id,
     locationName: row.location?.name ?? null,
     locationOther: row.location_other,
-    students: (row.students ?? []).map((s) => ({
-      name: s.name,
-      waiverConfirmed: s.waiverConfirmed,
-    })),
+    students,
+    waiversComplete,
+    missingWaivers,
     studentCount: row.student_count,
     listCents: row.list_cents,
     amountCents: row.amount_cents,
@@ -117,9 +127,10 @@ export function toRecord(row: InsuranceRecordRow): InsuranceRecord {
 
 export function toAdminRecord(
   row: AdminInsuranceRecordRow,
+  waivers: LessonWaivers,
 ): AdminInsuranceRecord {
   return {
-    ...toRecord(row),
+    ...toRecord(row, waivers),
     requestId: row.request_id,
     requestNo: row.request?.request_no ?? null,
     instructorId: row.instructor_id,
@@ -174,8 +185,12 @@ function inEnteredOrder(
   return [...lessons].sort((a, b) => a.record_no.localeCompare(b.record_no));
 }
 
-export function toRequest(row: InsuranceRequestRow): InsuranceRequest {
+export function toRequest(
+  row: InsuranceRequestRow,
+  waivers: LessonWaivers,
+): InsuranceRequest {
   const lessons = inEnteredOrder(row.lessons);
+  const shown = lessons.map((lesson) => toRecord(lesson, waivers));
   return {
     id: row.id,
     requestNo: row.request_no,
@@ -189,15 +204,21 @@ export function toRequest(row: InsuranceRequestRow): InsuranceRequest {
     ),
     createdAt: row.created_at,
     paidOn: row.paid_on,
-    lessons: lessons.map(toRecord),
+    waiversComplete: shown.every((lesson) => lesson.waiversComplete),
+    missingWaivers: shown.reduce(
+      (total, lesson) => total + lesson.missingWaivers,
+      0,
+    ),
+    lessons: shown,
   };
 }
 
 export function toAdminRequest(
   row: AdminInsuranceRequestRow,
+  waivers: LessonWaivers,
 ): AdminInsuranceRequest {
   return {
-    ...toRequest(row),
+    ...toRequest(row, waivers),
     instructorId: row.instructor_id,
     instructorName: row.instructor?.display_name_en ?? null,
     instructorNameZh: row.instructor?.display_name_zh ?? null,
@@ -211,11 +232,14 @@ export function toAdminRequest(
     createdBy: row.created_by,
     updatedAt: row.updated_at,
     lessons: inEnteredOrder(row.lessons).map((lesson) =>
-      toAdminRecord({
-        ...lesson,
-        instructor: row.instructor,
-        request: { request_no: row.request_no },
-      }),
+      toAdminRecord(
+        {
+          ...lesson,
+          instructor: row.instructor,
+          request: { request_no: row.request_no },
+        },
+        waivers,
+      ),
     ),
   };
 }
@@ -228,4 +252,10 @@ export function byCreatedDesc(
     Date.parse(b.created_at) - Date.parse(a.created_at) ||
     b.request_no.localeCompare(a.request_no)
   );
+}
+
+export function requestLessons(
+  rows: readonly InsuranceRequestRow[],
+): InsuranceRecordRow[] {
+  return rows.flatMap((row) => row.lessons);
 }

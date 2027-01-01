@@ -28,6 +28,7 @@ const READABLE_UNDER_VIEW_AS = [
   'GET /me/instructor/bio/ai-usage',
   'GET /me/instructor/calendar',
   'GET /me/insurance',
+  'GET /me/insurance/students',
   'GET /me/lessons',
   'GET /me/students/signatures',
   'GET /me/students/waiver-link',

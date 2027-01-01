@@ -1,4 +1,4 @@
-import { IsOptional, IsUUID } from 'class-validator';
+import { IsIn, IsOptional, IsUUID } from 'class-validator';
 
 export class StartViewAsDto {
   @IsUUID()
@@ -9,4 +9,10 @@ export class ViewAsAllowedQueryDto {
   @IsOptional()
   @IsUUID()
   instructorId?: string;
+}
+
+export class EndViewAsQueryDto {
+  @IsOptional()
+  @IsIn(['exit', 'signed_out'])
+  reason?: 'exit' | 'signed_out';
 }

@@ -1524,6 +1524,9 @@ export default async () => {
                 format: 'uuid',
               },
             },
+            EndViewAsQueryDto: {
+              reason: { required: false, enum: ['exit', 'signed_out'] },
+            },
           },
         ],
       ],

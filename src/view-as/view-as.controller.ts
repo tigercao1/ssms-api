@@ -18,7 +18,11 @@ import { EmailVerifiedGuard } from '../auth/email-verified.guard';
 import type { SupabaseJwtPayload } from '../auth/jwt-payload.interface';
 import { SessionOnly } from '../auth/session-only.decorator';
 import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
-import { StartViewAsDto, ViewAsAllowedQueryDto } from './dto/view-as.dto';
+import {
+  EndViewAsQueryDto,
+  StartViewAsDto,
+  ViewAsAllowedQueryDto,
+} from './dto/view-as.dto';
 import { ViewAsExit } from './view-as.http';
 import { type StartedViewAs, ViewAsService } from './view-as.service';
 
@@ -51,9 +55,9 @@ export class ViewAsController {
   @HttpCode(HttpStatus.NO_CONTENT)
   end(
     @Param('id', new ParseUUIDPipe()) id: string,
+    @Query() query: EndViewAsQueryDto,
     @CurrentUser() user: SupabaseJwtPayload,
-    @Headers('user-agent') userAgent?: string,
   ): Promise<void> {
-    return this.viewAs.end(user, id, userAgent ?? null);
+    return this.viewAs.end(user, id, query.reason ?? 'exit');
   }
 }

@@ -2,6 +2,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -12,10 +13,14 @@ import { AuditService } from '../audit/audit.service';
 import { AUDIT_ACTIONS } from '../audit/audit.types';
 import type { SupabaseJwtPayload } from '../auth/jwt-payload.interface';
 import { SUPABASE_CLIENT } from '../database/supabase-client.token';
-import { parseViewAsAdminEmails, VIEW_AS_ADMIN_EMAILS } from './view-as-admins';
-import { enterViewAs } from './view-as-context';
+import {
+  parseViewAsAdminUserIds,
+  VIEW_AS_ADMIN_USER_IDS,
+} from './view-as-admins';
+import { enterViewAs, outsideViewAs } from './view-as-context';
 import { viewAsEnded } from './view-as.http';
 import {
+  type ViewAsEndReason,
   type ViewAsInstructorRow,
   ViewAsRepository,
 } from './view-as.repository';
@@ -66,8 +71,12 @@ function sessionIdOf(actor: SupabaseJwtPayload): string | null {
     : null;
 }
 
+export type ViewAsExitReason = Extract<ViewAsEndReason, 'exit' | 'signed_out'>;
+
 @Injectable()
 export class ViewAsService extends ViewAsResolver {
+  private readonly logger = new Logger(ViewAsService.name);
+
   constructor(
     private readonly config: ConfigService,
     private readonly repo: ViewAsRepository,
@@ -78,7 +87,7 @@ export class ViewAsService extends ViewAsResolver {
   }
 
   private admins(): Set<string> {
-    return parseViewAsAdminEmails(this.config.get(VIEW_AS_ADMIN_EMAILS));
+    return parseViewAsAdminUserIds(this.config.get(VIEW_AS_ADMIN_USER_IDS));
   }
 
   async allowed(
@@ -140,18 +149,13 @@ export class ViewAsService extends ViewAsResolver {
   async end(
     actor: SupabaseJwtPayload,
     sessionId: string,
-    userAgent: string | null,
+    reason: ViewAsExitReason,
   ): Promise<void> {
-    if (!(await this.repo.end(sessionId, actor.sub))) {
-      return;
-    }
-    await this.audit.record({
-      action: AUDIT_ACTIONS.viewAsEnd,
-      actor: { userId: actor.sub, role: 'admin', userAgent },
-      targetType: 'user',
-      targetId: actor.sub,
-      metadata: { view_as_session_id: sessionId },
-    });
+    await this.repo.end(sessionId, actor.sub, reason);
+  }
+
+  endExpired(): Promise<number> {
+    return this.repo.endExpired();
   }
 
   async resolve(
@@ -159,24 +163,29 @@ export class ViewAsService extends ViewAsResolver {
     actor: SupabaseJwtPayload,
   ): Promise<SupabaseJwtPayload> {
     const actorSessionId = sessionIdOf(actor);
-    if (
-      !UUID.test(sessionId) ||
-      actorSessionId === null ||
-      actor.app_metadata?.role !== 'admin' ||
-      this.admins().size === 0
-    ) {
+    if (!UUID.test(sessionId) || actorSessionId === null) {
       throw viewAsEnded();
     }
     const session = await this.repo.find(sessionId, actor.sub, actorSessionId);
-    if (session === null) {
+    if (
+      session === null ||
+      session.state === 'ended' ||
+      session.state === 'other_sign_in'
+    ) {
       throw viewAsEnded();
+    }
+    if (session.state !== 'live') {
+      return this.refuseAndEnd(sessionId, actor.sub, session.state);
     }
     const [permitted, target] = await Promise.all([
       this.permittedActor(actor),
       this.user(session.target_user_id),
     ]);
-    if (!permitted || target === null || !this.viewable(target, actor.sub)) {
-      throw viewAsEnded();
+    if (!permitted) {
+      return this.refuseAndEnd(sessionId, actor.sub, 'permission_lost');
+    }
+    if (target === null || !this.viewable(target, actor.sub)) {
+      return this.refuseAndEnd(sessionId, actor.sub, 'target_changed');
     }
     const entered = enterViewAs({
       sessionId,
@@ -214,9 +223,24 @@ export class ViewAsService extends ViewAsResolver {
       user !== null &&
       isActiveAdmin(user, Date.now()) &&
       Boolean(user.email_confirmed_at) &&
-      typeof user.email === 'string' &&
-      admins.has(user.email.trim().toLowerCase())
+      admins.has(user.id.toLowerCase())
     );
+  }
+
+  private async refuseAndEnd(
+    sessionId: string,
+    actorUserId: string,
+    reason: ViewAsEndReason,
+  ): Promise<never> {
+    try {
+      await outsideViewAs(() => this.repo.end(sessionId, actorUserId, reason));
+    } catch (err) {
+      this.logger.error(
+        `Could not record the end of view-as session ${sessionId}: ` +
+          `${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    throw viewAsEnded();
   }
 
   private async target(

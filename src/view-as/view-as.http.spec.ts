@@ -3,6 +3,7 @@ import request from 'supertest';
 import { listRoutes } from '../../test/helpers/http-routes';
 import {
   ADMIN,
+  ADMIN_SESSION,
   OTHER_ADMIN,
   TARGET,
   TARGET_INSTRUCTOR,
@@ -11,6 +12,8 @@ import {
 } from '../../test/helpers/view-as-app';
 import { InstructorsService } from '../instructors/instructors.service';
 import type { InstructorProfile } from '../instructors/instructors.types';
+import { enterViewAs, runInViewAsScope } from './view-as-context';
+import { ViewAsService } from './view-as.service';
 
 jest.setTimeout(60_000);
 
@@ -232,17 +235,22 @@ describe('View as over HTTP', () => {
       expectEnded(await meAs(session.id, ctx.targetJwt()));
     });
 
-    it("with another admin's session id", async () => {
+    it("with another admin's session id, without ending it", async () => {
       const session = ctx.startSession();
-      ctx.users.get(OTHER_ADMIN)!.email = 'viewer@example.com';
+      ctx.env.admins = `${ADMIN},${OTHER_ADMIN}`;
       expectEnded(await meAs(session.id, ctx.otherAdminJwt()));
+      expect(ctx.ends).toEqual([]);
     });
 
-    it('from another sign-in of the same admin', async () => {
+    it('from another sign-in of the same admin, without ending it', async () => {
       const session = ctx.startSession();
       expectEnded(
         await meAs(session.id, ctx.jwt(ADMIN, randomUUID(), 'admin')),
       );
+      expectEnded(
+        await meAs(session.id, ctx.jwt(ADMIN, randomUUID(), undefined)),
+      );
+      expect(ctx.ends).toEqual([]);
     });
 
     it('for an ended, expired, unknown or malformed session', async () => {
@@ -253,42 +261,125 @@ describe('View as over HTTP', () => {
       expectEnded(await meAs(`${ctx.startSession().id}x`));
     });
 
-    it('when the env var no longer lists the admin or is empty', async () => {
-      const session = ctx.startSession();
-      ctx.env.admins = 'someone-else@example.com';
-      expectEnded(await meAs(session.id));
-      ctx.env.admins = '';
-      expectEnded(await meAs(session.id));
-    });
-
-    it('when the admin lost the role, was banned or is unverified', async () => {
-      const session = ctx.startSession();
-      const admin = ctx.users.get(ADMIN)!;
-      admin.app_metadata = {};
-      expectEnded(await meAs(session.id));
-      admin.app_metadata = { role: 'admin' };
-      admin.banned_until = '2999-01-01T00:00:00Z';
-      expectEnded(await meAs(session.id));
-      delete admin.banned_until;
-      admin.email_confirmed_at = null;
-      expectEnded(await meAs(session.id));
-      admin.email_confirmed_at = '2026-01-01T00:00:00Z';
-      expectEnded(
-        await meAs(session.id, ctx.jwt(ADMIN, randomUUID(), undefined)),
-      );
-    });
-
-    it('when the viewed person became an admin or was deleted', async () => {
-      const session = ctx.startSession();
-      ctx.users.get(TARGET)!.app_metadata = { role: 'admin' };
-      expectEnded(await meAs(session.id));
-      ctx.users.delete(TARGET);
-      expectEnded(await meAs(session.id));
-    });
-
     it('for a session aimed at the admin themselves', async () => {
       const session = ctx.startSession({ targetUser: ADMIN });
       expectEnded(await meAs(session.id));
+    });
+  });
+
+  describe('records the end of a session the first time a refusal notices it', () => {
+    const refusedWith = async (
+      change: () => void,
+      session = ctx.startSession(),
+    ) => {
+      change();
+      expectEnded(await meAs(session.id));
+      expectEnded(await meAs(session.id));
+      return ctx.ends.filter((end) => end.id === session.id);
+    };
+
+    it('when it expired', async () => {
+      const session = ctx.startSession({ expired: true });
+      expect(await refusedWith(() => undefined, session)).toEqual([
+        { id: session.id, reason: 'expired' },
+      ]);
+    });
+
+    it('when its sign-in ended elsewhere', async () => {
+      const session = ctx.startSession({ signedOut: true });
+      expect(await refusedWith(() => undefined, session)).toEqual([
+        { id: session.id, reason: 'signed_out' },
+      ]);
+    });
+
+    it('when the env var no longer lists the admin or is empty', async () => {
+      const reasons = [
+        ...(await refusedWith(() => {
+          ctx.env.admins = OTHER_ADMIN;
+        })),
+        ...(await refusedWith(() => {
+          ctx.env.admins = '';
+        })),
+      ].map((end) => end.reason);
+      expect(reasons).toEqual(['permission_lost', 'permission_lost']);
+    });
+
+    it('when the admin lost the role, was banned or is unverified', async () => {
+      const admin = ctx.users.get(ADMIN)!;
+      const reasons = [
+        ...(await refusedWith(() => {
+          admin.app_metadata = {};
+        })),
+        ...(await refusedWith(() => {
+          admin.app_metadata = { role: 'admin' };
+          admin.banned_until = '2999-01-01T00:00:00Z';
+        })),
+        ...(await refusedWith(() => {
+          delete admin.banned_until;
+          admin.email_confirmed_at = null;
+        })),
+      ].map((end) => end.reason);
+      expect(reasons).toEqual([
+        'permission_lost',
+        'permission_lost',
+        'permission_lost',
+      ]);
+    });
+
+    it('when the viewed person became an admin, was deleted or moved to another login', async () => {
+      const reasons = [
+        ...(await refusedWith(() => {
+          ctx.users.get(TARGET)!.app_metadata = { role: 'admin' };
+        })),
+        ...(await refusedWith(() => {
+          ctx.users.delete(TARGET);
+        })),
+        ...(await refusedWith(() => {
+          ctx.rows.instructor!.auth_user_id = OTHER_ADMIN;
+        })),
+      ].map((end) => end.reason);
+      expect(reasons).toEqual([
+        'target_changed',
+        'target_changed',
+        'target_changed',
+      ]);
+    });
+
+    it('once when refusals arrive together', async () => {
+      const session = ctx.startSession({ expired: true });
+      const results = await Promise.all(
+        Array.from({ length: 10 }, () => meAs(session.id)),
+      );
+      results.forEach(expectEnded);
+      expect(ctx.ends).toEqual([{ id: session.id, reason: 'expired' }]);
+    });
+
+    it('still refuses with view_as_ended when recording the end fails', async () => {
+      const session = ctx.startSession({ expired: true });
+      ctx.failures.end = true;
+      expectEnded(await meAs(session.id));
+      expect(ctx.ends).toEqual([]);
+    });
+
+    it('outside the read-only scope of the request', async () => {
+      const session = ctx.startSession({ expired: true });
+      const service = ctx.app.get(ViewAsService);
+      await expect(
+        runInViewAsScope(() => {
+          enterViewAs({
+            sessionId: randomUUID(),
+            actorUserId: ADMIN,
+            targetUserId: TARGET,
+            targetInstructorId: TARGET_INSTRUCTOR,
+          });
+          return service.resolve(session.id, {
+            sub: ADMIN,
+            session_id: ADMIN_SESSION,
+            app_metadata: { role: 'admin' },
+          });
+        }),
+      ).rejects.toMatchObject({ response: { code: 'view_as_ended' } });
+      expect(ctx.ends).toEqual([{ id: session.id, reason: 'expired' }]);
     });
   });
 
@@ -296,7 +387,8 @@ describe('View as over HTTP', () => {
     const allowed = (auth = ctx.adminJwt(), query = '') =>
       http().get(`/admin/view-as${query}`).set('Authorization', auth);
 
-    it('says who may use it, comparing emails case-insensitively', async () => {
+    it('says who may use it, comparing user ids case-insensitively', async () => {
+      ctx.env.admins = ` ${ADMIN.toUpperCase()} `;
       await allowed().expect(200, { allowed: true });
       await allowed(
         ctx.adminJwt(),
@@ -360,10 +452,44 @@ describe('View as over HTTP', () => {
         .expect(204);
       expect(ctx.audit.entries.map((entry) => entry.action)).toEqual([
         'view_as.start',
-        'view_as.end',
       ]);
+      expect(ctx.ends).toEqual([{ id: sessionId, reason: 'exit' }]);
       getForUser.mockClear();
       expectEnded(await meAs(sessionId));
+      await http()
+        .delete(`/admin/view-as/${sessionId}`)
+        .set('Authorization', ctx.adminJwt())
+        .expect(204);
+      expect(ctx.ends).toHaveLength(1);
+    });
+
+    it('records a sign-out as the reason when the portal says so, and nothing else', async () => {
+      const session = ctx.startSession();
+      await http()
+        .delete(`/admin/view-as/${session.id}?reason=replaced`)
+        .set('Authorization', ctx.adminJwt())
+        .expect(400);
+      await http()
+        .delete(`/admin/view-as/${session.id}?reason=signed_out`)
+        .set('Authorization', ctx.adminJwt())
+        .set('X-View-As', session.id)
+        .expect(204);
+      expect(ctx.ends).toEqual([{ id: session.id, reason: 'signed_out' }]);
+    });
+
+    it('keeps one open session per admin, ending the previous one as replaced', async () => {
+      const start = () =>
+        http()
+          .post('/admin/view-as')
+          .set('Authorization', ctx.adminJwt())
+          .send({ instructorId: TARGET_INSTRUCTOR })
+          .expect(201);
+      const first = (await start()).body as { sessionId: string };
+      const second = (await start()).body as { sessionId: string };
+      expect(ctx.ends).toEqual([{ id: first.sessionId, reason: 'replaced' }]);
+      expectEnded(await meAs(first.sessionId));
+      await meAs(second.sessionId).expect(200);
+      expect(ctx.ends).toHaveLength(1);
     });
 
     it('refuses to start for admins not listed, unknown people and admins', async () => {
@@ -384,6 +510,18 @@ describe('View as over HTTP', () => {
       expect(
         ctx.audit.entries.filter((entry) => entry.action.startsWith('view_as')),
       ).toEqual([]);
+    });
+
+    it('refuses an unlisted admin whose account was moved onto a listed address', async () => {
+      const moved = ctx.users.get(OTHER_ADMIN)!;
+      moved.email = ctx.users.get(ADMIN)!.email;
+      moved.email_confirmed_at = '2026-12-31T00:00:00Z';
+      const res = await http()
+        .post('/admin/view-as')
+        .set('Authorization', ctx.otherAdminJwt())
+        .send({ instructorId: TARGET_INSTRUCTOR });
+      expect(res.status).toBe(403);
+      expect(ctx.sessions.size).toBe(0);
     });
 
     it('refuses admin API tokens', async () => {

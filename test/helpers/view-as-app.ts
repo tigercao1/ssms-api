@@ -21,7 +21,7 @@ export const OTHER_ADMIN_SESSION = '1c7a3b4f-2d5e-4f6a-9b0c-1d2e3f4a5b6c';
 export const TARGET = '9f2a0c3a-7d4e-4a5f-9cad-3e4f5a6b7c8d';
 export const TARGET_INSTRUCTOR = '2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d';
 export const TARGET_SESSION = '3d4e5f6a-7b8c-4d9e-8f0a-1b2c3d4e5f6a';
-export const ALLOWED_EMAIL = 'viewer@example.com';
+export const ALLOWED_ADMIN_IDS = ADMIN;
 
 export interface FakeUser {
   id: string;
@@ -41,6 +41,8 @@ export interface FakeViewAsSession {
   targetInstructor: string;
   ended: boolean;
   expired: boolean;
+  signedOut?: boolean;
+  endReason?: string;
 }
 
 type Result = { data: unknown; error: null };
@@ -87,7 +89,24 @@ export async function startViewAsApp() {
   const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
   const userLookups: string[] = [];
   const writes: string[] = [];
-  const env = { admins: ALLOWED_EMAIL };
+  const ends: { id: string; reason: string }[] = [];
+  const env = { admins: ALLOWED_ADMIN_IDS };
+  const failures = { end: false };
+  const endSession = (session: FakeViewAsSession, reason: string) => {
+    session.ended = true;
+    session.endReason = session.expired ? 'expired' : reason;
+    ends.push({ id: session.id, reason: session.endReason });
+  };
+  const stateOf = (session: FakeViewAsSession, actorSession: unknown) => {
+    if (session.ended) return 'ended';
+    if (session.expired) return 'expired';
+    if (session.signedOut) return 'signed_out';
+    if (session.actorSession !== actorSession) return 'other_sign_in';
+    if (rows.instructor?.auth_user_id !== session.targetUser) {
+      return 'target_changed';
+    }
+    return 'live';
+  };
   const rows = {
     instructor: {
       id: TARGET_INSTRUCTOR,
@@ -105,21 +124,30 @@ export async function startViewAsApp() {
         return true;
       case 'view_as_session': {
         const session = sessions.get(args.p_session_id as string);
-        return session &&
-          !session.ended &&
-          !session.expired &&
-          session.actor === args.p_actor_user_id &&
-          session.actorSession === args.p_actor_session_id
+        return session && session.actor === args.p_actor_user_id
           ? [
               {
                 target_user_id: session.targetUser,
                 target_instructor_id: session.targetInstructor,
                 expires_at: new Date(Date.now() + 60_000).toISOString(),
+                state: stateOf(session, args.p_actor_session_id),
               },
             ]
           : [];
       }
       case 'start_view_as_session': {
+        for (const open of sessions.values()) {
+          if (open.actor === args.p_actor_user_id && !open.ended) {
+            endSession(
+              open,
+              open.signedOut
+                ? 'signed_out'
+                : rows.instructor?.auth_user_id !== open.targetUser
+                  ? 'target_changed'
+                  : 'replaced',
+            );
+          }
+        }
         const id = randomUUID();
         sessions.set(id, {
           id,
@@ -139,6 +167,9 @@ export async function startViewAsApp() {
         ];
       }
       case 'end_view_as_session': {
+        if (failures.end) {
+          throw new Error('end failed');
+        }
         const session = sessions.get(args.p_session_id as string);
         if (
           !session ||
@@ -147,7 +178,7 @@ export async function startViewAsApp() {
         ) {
           return false;
         }
-        session.ended = true;
+        endSession(session, args.p_reason as string);
         return true;
       }
       default:
@@ -265,6 +296,8 @@ export async function startViewAsApp() {
     rpcCalls,
     userLookups,
     writes,
+    ends,
+    failures,
     audit,
     env,
     rows,
@@ -279,8 +312,10 @@ export async function startViewAsApp() {
       rpcCalls.length = 0;
       userLookups.length = 0;
       writes.length = 0;
+      ends.length = 0;
+      failures.end = false;
       audit.entries.length = 0;
-      env.admins = ALLOWED_EMAIL;
+      env.admins = ALLOWED_ADMIN_IDS;
       rows.instructor = {
         id: TARGET_INSTRUCTOR,
         auth_user_id: TARGET,

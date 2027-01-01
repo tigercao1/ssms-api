@@ -1,4 +1,4 @@
-import { parseViewAsAdminEmails } from '../view-as/view-as-admins';
+import { parseViewAsAdminUserIds } from '../view-as/view-as-admins';
 import { validateEnv } from './env.validation';
 
 const base = {
@@ -30,34 +30,41 @@ describe('validateEnv', () => {
     expect(validateEnv({ ...base, NODE_ENV: 'development' })).toBeDefined();
   });
 
-  it('accepts VIEW_AS_ADMIN_EMAILS unset, empty or as a list of emails', () => {
-    expect(validateEnv({ ...base, VIEW_AS_ADMIN_EMAILS: '' })).toBeDefined();
+  it('accepts VIEW_AS_ADMIN_USER_IDS unset, empty or as a list of user ids', () => {
+    expect(validateEnv({ ...base, VIEW_AS_ADMIN_USER_IDS: '' })).toBeDefined();
     expect(
       validateEnv({
         ...base,
-        VIEW_AS_ADMIN_EMAILS: ' Admin@Example.com , second@example.com,',
+        VIEW_AS_ADMIN_USER_IDS:
+          ' 7D0F8A1E-5B2C-4E3D-9A8B-1C2D3E4F5A6B , 8e1f9b2f-6c3d-4f4e-8b9c-2d3e4f5a6b7c,',
       }),
     ).toBeDefined();
   });
 
-  it('refuses a VIEW_AS_ADMIN_EMAILS entry that is not an email, without echoing it', () => {
+  it('refuses a VIEW_AS_ADMIN_USER_IDS entry that is not a user id, without echoing it', () => {
     expect(() =>
       validateEnv({
         ...base,
-        VIEW_AS_ADMIN_EMAILS: 'admin@example.com, admin example.com',
+        VIEW_AS_ADMIN_USER_IDS:
+          '7d0f8a1e-5b2c-4e3d-9a8b-1c2d3e4f5a6b, admin@example.com',
       }),
     ).toThrow(
-      'VIEW_AS_ADMIN_EMAILS must be a comma-separated list of email addresses (1 invalid).',
+      'VIEW_AS_ADMIN_USER_IDS must be a comma-separated list of user ids (1 invalid).',
     );
   });
 });
 
-describe('parseViewAsAdminEmails', () => {
+describe('parseViewAsAdminUserIds', () => {
   it('lowercases and trims, and means nobody when unset or empty', () => {
     expect([
-      ...parseViewAsAdminEmails(' Admin@Example.COM ,b@example.com,,'),
-    ]).toEqual(['admin@example.com', 'b@example.com']);
-    expect(parseViewAsAdminEmails(undefined).size).toBe(0);
-    expect(parseViewAsAdminEmails(' , ').size).toBe(0);
+      ...parseViewAsAdminUserIds(
+        ' 7D0F8A1E-5B2C-4E3D-9A8B-1C2D3E4F5A6B ,8e1f9b2f-6c3d-4f4e-8b9c-2d3e4f5a6b7c,,',
+      ),
+    ]).toEqual([
+      '7d0f8a1e-5b2c-4e3d-9a8b-1c2d3e4f5a6b',
+      '8e1f9b2f-6c3d-4f4e-8b9c-2d3e4f5a6b7c',
+    ]);
+    expect(parseViewAsAdminUserIds(undefined).size).toBe(0);
+    expect(parseViewAsAdminUserIds(' , ').size).toBe(0);
   });
 });

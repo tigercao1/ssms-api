@@ -7,8 +7,8 @@
  * (override with SUPABASE_JWKS_URL).
  */
 import {
-  invalidViewAsAdminEmails,
-  VIEW_AS_ADMIN_EMAILS,
+  invalidViewAsAdminUserIds,
+  VIEW_AS_ADMIN_USER_IDS,
 } from '../view-as/view-as-admins';
 
 const REQUIRED_ENV = [
@@ -36,12 +36,12 @@ export function validateEnv(config: Record<string, unknown>) {
         'See .env.example.',
     );
   }
-  const invalidViewAsAdmins = invalidViewAsAdminEmails(
-    config[VIEW_AS_ADMIN_EMAILS],
+  const invalidViewAsAdmins = invalidViewAsAdminUserIds(
+    config[VIEW_AS_ADMIN_USER_IDS],
   ).length;
   if (invalidViewAsAdmins > 0) {
     throw new Error(
-      `${VIEW_AS_ADMIN_EMAILS} must be a comma-separated list of email addresses ` +
+      `${VIEW_AS_ADMIN_USER_IDS} must be a comma-separated list of user ids ` +
         `(${invalidViewAsAdmins} invalid). See .env.example.`,
     );
   }

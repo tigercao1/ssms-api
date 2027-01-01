@@ -22,7 +22,7 @@ import { ViewAsService } from './view-as.service';
     { provide: APP_GUARD, useClass: ViewAsGate },
     { provide: APP_INTERCEPTOR, useClass: ViewAsInterceptor },
   ],
-  exports: [ViewAsResolver],
+  exports: [ViewAsResolver, ViewAsService],
 })
 export class ViewAsModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

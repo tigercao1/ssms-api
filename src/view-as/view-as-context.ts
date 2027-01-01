@@ -17,6 +17,10 @@ export function runInViewAsScope<T>(fn: () => T): T {
   return scopes.run({ identity: null }, fn);
 }
 
+export function outsideViewAs<T>(fn: () => T): T {
+  return scopes.exit(fn);
+}
+
 export function enterViewAs(identity: ViewAsIdentity): boolean {
   const scope = scopes.getStore();
   if (!scope || scope.identity !== null) {

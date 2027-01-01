@@ -18,10 +18,26 @@ export interface StartedViewAsSession {
   expires_at: string;
 }
 
+export type ViewAsSessionState =
+  | 'live'
+  | 'ended'
+  | 'expired'
+  | 'signed_out'
+  | 'other_sign_in'
+  | 'target_changed';
+
+export type ViewAsEndReason =
+  | 'exit'
+  | 'signed_out'
+  | 'expired'
+  | 'permission_lost'
+  | 'target_changed';
+
 export interface ViewAsSessionRow {
   target_user_id: string;
   target_instructor_id: string;
   expires_at: string;
+  state: ViewAsSessionState;
 }
 
 const INSTRUCTOR_COLUMNS =
@@ -71,12 +87,25 @@ export class ViewAsRepository {
     return data?.[0] ?? null;
   }
 
-  async end(sessionId: string, actorUserId: string): Promise<boolean> {
+  async end(
+    sessionId: string,
+    actorUserId: string,
+    reason: ViewAsEndReason,
+  ): Promise<boolean> {
     const { data, error } = (await this.supabase.rpc('end_view_as_session', {
       p_session_id: sessionId,
       p_actor_user_id: actorUserId,
+      p_reason: reason,
     })) as DbResult<boolean>;
     check(error, 'end view-as session');
     return data === true;
+  }
+
+  async endExpired(): Promise<number> {
+    const { data, error } = (await this.supabase.rpc(
+      'end_expired_view_as_sessions',
+    )) as DbResult<number>;
+    check(error, 'end expired view-as sessions');
+    return data ?? 0;
   }
 }

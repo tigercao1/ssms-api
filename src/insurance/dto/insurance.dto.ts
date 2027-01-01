@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsEmail,
   IsIn,
   IsInt,
   IsISO8601,
@@ -20,6 +21,7 @@ import {
 import { MAX_PAGE, MAX_PAGE_SIZE } from '../../database/pagination';
 import { SEASON_KEY } from '../../seasons/dto/season.dto';
 import type { PaymentStatus } from '../lesson-insurance.repository';
+import { STUDENT_REF_MAX_LENGTH } from '../student-ref';
 
 export const MAX_STUDENTS = 50;
 export const MAX_REQUEST_LESSONS = 10;
@@ -50,8 +52,84 @@ export class InsuranceStudentDto {
   @MaxLength(200)
   name!: string;
 
+  @IsOptional()
   @IsBoolean()
-  waiverConfirmed!: boolean;
+  waiverConfirmed?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(STUDENT_REF_MAX_LENGTH)
+  ref?: string;
+}
+
+export class StudentSuggestionsQueryDto {
+  @Transform(trim)
+  @IsString()
+  @MaxLength(200)
+  q!: string;
+
+  @IsOptional()
+  @Matches(DATE_ONLY, { message: DATE_MESSAGE })
+  @IsISO8601({ strict: true })
+  date?: string;
+}
+
+export class DraftStudentDto {
+  @Transform(trim)
+  @IsString()
+  @MaxLength(200)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(STUDENT_REF_MAX_LENGTH)
+  ref?: string;
+}
+
+export class DraftLessonDto {
+  @IsOptional()
+  @Matches(DATE_ONLY, { message: DATE_MESSAGE })
+  @IsISO8601({ strict: true })
+  lessonDate?: string;
+
+  @IsArray()
+  @ArrayMaxSize(MAX_STUDENTS)
+  @ValidateNested({ each: true })
+  @Type(() => DraftStudentDto)
+  students!: DraftStudentDto[];
+}
+
+export class DraftWaiverStatusDto {
+  @IsArray()
+  @ArrayMaxSize(MAX_REQUEST_LESSONS)
+  @ValidateNested({ each: true })
+  @Type(() => DraftLessonDto)
+  lessons!: DraftLessonDto[];
+}
+
+export class WaiverEmailCheckDto {
+  @Transform(trim)
+  @IsEmail()
+  @MaxLength(320)
+  email!: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  name!: string;
+
+  @IsOptional()
+  @Matches(DATE_ONLY, { message: DATE_MESSAGE })
+  @IsISO8601({ strict: true })
+  date?: string;
+}
+
+export class PickStudentDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(STUDENT_REF_MAX_LENGTH)
+  ref!: string;
 }
 
 export class RegisterLessonDto {
@@ -149,6 +227,10 @@ export class AdminInsuranceRecordsQueryDto extends InsuranceSeasonQueryDto {
   @IsOptional()
   @IsIn(PAYMENT_STATUSES)
   paymentStatus?: PaymentStatus;
+
+  @IsOptional()
+  @IsIn(['missing'])
+  waiver?: 'missing';
 
   @IsOptional()
   @Type(() => Number)

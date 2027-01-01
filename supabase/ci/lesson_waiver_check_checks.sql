@@ -76,27 +76,37 @@ begin
 
   select array_agg(coalesce(name_key, '-') || '|' || name order by name, name_key)
     into v_rows
-    from instructor_student_people('22222222-2222-4222-8222-222222222c01', '', null, 100);
+    from instructor_student_people('22222222-2222-4222-8222-222222222c01', '', null, null, 100);
   if v_rows <> array['-|Ada Class', 'kid one|Kid  One', 'kid two|Kid Two', '-|Sam Twin', '-|Sam Twin'] then
     raise exception 'instructor A people were %', v_rows;
   end if;
-  if (select count(distinct customer_id) from instructor_student_people('22222222-2222-4222-8222-222222222c01', 'kid', null, 100)
+  if (select count(distinct customer_id) from instructor_student_people('22222222-2222-4222-8222-222222222c01', 'kid', null, null, 100)
        where name_key is not null) <> 1
-     or (select count(*) from instructor_student_people('22222222-2222-4222-8222-222222222c01', 'kid', null, 100)) <> 2 then
+     or (select count(*) from instructor_student_people('22222222-2222-4222-8222-222222222c01', 'kid', null, null, 100)) <> 2 then
     raise exception 'two children under one email did not stay two people';
   end if;
-  if (select count(*) from instructor_student_people('22222222-2222-4222-8222-222222222c01', ' KID   one', null, 100)) <> 1 then
+  if (select count(*) from instructor_student_people('22222222-2222-4222-8222-222222222c01', ' KID   one', null, null, 100)) <> 1 then
     raise exception 'the search did not ignore case and extra spaces';
   end if;
-  if (select count(*) from instructor_student_people('22222222-2222-4222-8222-222222222c01', null, array['sam twin'], 100)) <> 2
-     or (select count(*) from instructor_student_people('22222222-2222-4222-8222-222222222c01', null, array['kid one', 'ada class'], 100)) <> 2
-     or exists (select 1 from instructor_student_people('22222222-2222-4222-8222-222222222c01', null, array['kid'], 100)) then
+  if (select count(*) from instructor_student_people('22222222-2222-4222-8222-222222222c01', null, array['sam twin'], null, 100)) <> 2
+     or (select count(*) from instructor_student_people('22222222-2222-4222-8222-222222222c01', null, array['kid one', 'ada class'], null, 100)) <> 2
+     or exists (select 1 from instructor_student_people('22222222-2222-4222-8222-222222222c01', null, array['kid'], null, 100)) then
     raise exception 'the exact name match returned the wrong people';
   end if;
-  if exists (select 1 from instructor_student_people('22222222-2222-4222-8222-222222222c02', '', null, 100)) then
+  if (select array_agg(coalesce(name_key, '-') || '|' || name order by name, name_key)
+        from instructor_student_people('22222222-2222-4222-8222-222222222c01', null, array['ada class'],
+                                       array['77777777-7777-4777-8777-777777777c02']::uuid[], 100))
+     <> array['-|Ada Class', 'kid one|Kid  One', 'kid two|Kid Two'] then
+    raise exception 'the lookup by name or person returned the wrong people';
+  end if;
+  if exists (select 1 from instructor_student_people('22222222-2222-4222-8222-222222222c01', null, null,
+                                                     array['77777777-7777-4777-8777-777777777c09']::uuid[], 100)) then
+    raise exception 'a person outside the list was found by id';
+  end if;
+  if exists (select 1 from instructor_student_people('22222222-2222-4222-8222-222222222c02', '', null, null, 100)) then
     raise exception 'instructor B saw instructor A students';
   end if;
-  if exists (select 1 from instructor_student_people('22222222-2222-4222-8222-222222222c01', 'parent-lw@', null, 100)) then
+  if exists (select 1 from instructor_student_people('22222222-2222-4222-8222-222222222c01', 'parent-lw@', null, null, 100)) then
     raise exception 'a linked student was found by the parent email';
   end if;
 end
@@ -273,7 +283,7 @@ end
 $$;
 do $$
 begin
-  perform 1 from instructor_student_people('22222222-2222-4222-8222-222222222c01', '', null, 10);
+  perform 1 from instructor_student_people('22222222-2222-4222-8222-222222222c01', '', null, null, 10);
   raise exception 'anon could call instructor_student_people';
 exception when insufficient_privilege then null;
 end

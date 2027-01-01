@@ -35,6 +35,7 @@ import {
   type PaymentStatus,
   type RequestTransitionInput,
 } from './lesson-insurance.repository';
+import { LessonWaiverService } from './lesson-waiver.service';
 
 export const RECORD_NOT_FOUND = 'Insurance record not found';
 export const MARK_PAID_NEEDS_UNPAID =
@@ -132,6 +133,7 @@ export class AdminInsuranceService {
     private readonly repo: LessonInsuranceRepository,
     private readonly seasons: SeasonsService,
     private readonly audit: AuditService,
+    private readonly waivers: LessonWaiverService,
   ) {}
 
   async summary(seasonKey?: string): Promise<InstructorInsuranceSummary[]> {
@@ -191,6 +193,9 @@ export class AdminInsuranceService {
       return { records: [], total: 0 };
     }
     const limit = query.limit ?? INSURANCE_LIST_DEFAULT_LIMIT;
+    if (query.waiver === 'missing') {
+      return this.recordsMissingWaivers(season.key, query, limit);
+    }
     const { rows, total } = await this.repo.listRecords(
       {
         seasonKey: season.key,
@@ -199,7 +204,37 @@ export class AdminInsuranceService {
       },
       { limit, offset: pageOffset(query.page ?? 1, limit) },
     );
-    return { records: rows.map(toAdminRecord), total };
+    const waivers = await this.waivers.load(rows);
+    return { records: rows.map((row) => toAdminRecord(row, waivers)), total };
+  }
+
+  private async recordsMissingWaivers(
+    seasonKey: string,
+    query: AdminInsuranceRecordsQueryDto,
+    limit: number,
+  ): Promise<AdminInsuranceRecordPage> {
+    const lessons = (await this.repo.seasonRecords(seasonKey)).filter(
+      (row) =>
+        row.kind === 'lesson' &&
+        row.payment_status !== 'voided' &&
+        (!query.instructorId || row.instructor_id === query.instructorId) &&
+        (!query.paymentStatus || row.payment_status === query.paymentStatus),
+    );
+    const waivers = await this.waivers.load(lessons);
+    const missing = lessons
+      .filter((row) => !waivers.forRecord(row).waiversComplete)
+      .sort(
+        (a, b) =>
+          (a.lesson_date ?? '').localeCompare(b.lesson_date ?? '') ||
+          a.record_no.localeCompare(b.record_no),
+      );
+    const offset = pageOffset(query.page ?? 1, limit);
+    return {
+      records: missing
+        .slice(offset, offset + limit)
+        .map((row) => toAdminRecord(row, waivers)),
+      total: missing.length,
+    };
   }
 
   async requests(
@@ -218,7 +253,11 @@ export class AdminInsuranceService {
       },
       { limit, offset: pageOffset(query.page ?? 1, limit) },
     );
-    return { requests: rows.map(toAdminRequest), total };
+    const waivers = await this.waivers.load(rows.flatMap((row) => row.lessons));
+    return {
+      requests: rows.map((row) => toAdminRequest(row, waivers)),
+      total,
+    };
   }
 
   async markRequestPaid(
@@ -226,7 +265,7 @@ export class AdminInsuranceService {
     input: MarkPaidInput,
     actor: AuditActor,
   ): Promise<AdminInsuranceRequest> {
-    return toAdminRequest(
+    return this.adminRequest(
       await this.transitionRequest(
         id,
         actor,
@@ -239,7 +278,7 @@ export class AdminInsuranceService {
     id: string,
     actor: AuditActor,
   ): Promise<AdminInsuranceRequest> {
-    return toAdminRequest(
+    return this.adminRequest(
       await this.transitionRequest(
         id,
         actor,
@@ -253,7 +292,7 @@ export class AdminInsuranceService {
     reason: string,
     actor: AuditActor,
   ): Promise<AdminInsuranceRequest> {
-    return toAdminRequest(
+    return this.adminRequest(
       await this.transitionRequest(
         id,
         actor,
@@ -325,7 +364,7 @@ export class AdminInsuranceService {
         paymentStatus: created.payment_status,
       },
     });
-    return toAdminRecord(created);
+    return this.adminRecord(created);
   }
 
   async markPaid(
@@ -455,7 +494,19 @@ export class AdminInsuranceService {
         ...change.metadata,
       },
     });
-    return toAdminRecord(row);
+    return this.adminRecord(row);
+  }
+
+  private async adminRecord(
+    row: AdminInsuranceRecordRow,
+  ): Promise<AdminInsuranceRecord> {
+    return toAdminRecord(row, await this.waivers.load([row]));
+  }
+
+  private async adminRequest(
+    row: AdminInsuranceRequestRow,
+  ): Promise<AdminInsuranceRequest> {
+    return toAdminRequest(row, await this.waivers.load(row.lessons));
   }
 
   private markPaidChange(
@@ -494,7 +545,7 @@ export class AdminInsuranceService {
     if (!lesson) {
       throw new NotFoundException(RECORD_NOT_FOUND);
     }
-    return toAdminRecord({
+    return this.adminRecord({
       ...lesson,
       instructor: request.instructor,
       request: { request_no: request.request_no },

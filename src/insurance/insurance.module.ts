@@ -7,6 +7,11 @@ import {
   LessonInsuranceRepository,
   SupabaseLessonInsuranceRepository,
 } from './lesson-insurance.repository';
+import {
+  LessonWaiverRepository,
+  SupabaseLessonWaiverRepository,
+} from './lesson-waiver.repository';
+import { LessonWaiverService } from './lesson-waiver.service';
 import { MeInsuranceController } from './me-insurance.controller';
 import { MeInsuranceService } from './me-insurance.service';
 
@@ -18,6 +23,11 @@ import { MeInsuranceService } from './me-insurance.service';
       provide: LessonInsuranceRepository,
       useClass: SupabaseLessonInsuranceRepository,
     },
+    {
+      provide: LessonWaiverRepository,
+      useClass: SupabaseLessonWaiverRepository,
+    },
+    LessonWaiverService,
     MeInsuranceService,
     AdminInsuranceService,
   ],

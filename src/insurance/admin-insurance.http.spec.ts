@@ -10,6 +10,8 @@ import {
   BO_INSTRUCTOR,
   BO_USER,
   InMemoryLessonInsuranceRepository,
+  InMemoryLessonWaiverRepository,
+  TEST_SECRET_CONFIG,
   INSURANCE_ADMIN_ID,
   NOW,
   startInsuranceApp,
@@ -53,6 +55,8 @@ import {
   LessonInsuranceRepository,
   type RegisterInput,
 } from './lesson-insurance.repository';
+import { LessonWaiverRepository } from './lesson-waiver.repository';
+import { LessonWaiverService } from './lesson-waiver.service';
 import { MeInsuranceController } from './me-insurance.controller';
 import { MeInsuranceService, type MyInsurance } from './me-insurance.service';
 
@@ -95,8 +99,13 @@ async function build(
         { provide: DocumentAssignmentsRepository, useValue: assignments },
         { provide: DocumentSubjectsRepository, useValue: subjects },
         { provide: LessonInsuranceRepository, useValue: repo },
+        LessonWaiverService,
+        {
+          provide: LessonWaiverRepository,
+          useValue: new InMemoryLessonWaiverRepository(repo),
+        },
         { provide: AuditService, useValue: audit },
-        { provide: ConfigService, useValue: { get: () => undefined } },
+        { provide: ConfigService, useValue: TEST_SECRET_CONFIG },
       ],
     }),
   );

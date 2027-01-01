@@ -105,6 +105,7 @@ create or replace function public.instructor_student_people(
   p_instructor_id uuid,
   p_query text,
   p_name_keys text[],
+  p_customer_ids uuid[],
   p_limit int
 )
 returns table (customer_id uuid, name_key text, name text)
@@ -129,8 +130,9 @@ as $$
            nullif(btrim(concat_ws(' ', c.first_name, c.last_name)), '') as name
       from customers c, search s
      where c.id in (select id from class_customers)
-       and case when p_name_keys is null then strpos(c.search_text, s.q) > 0
-                else student_name_key(concat_ws(' ', c.first_name, c.last_name)) = any (p_name_keys)
+       and case when p_name_keys is null and p_customer_ids is null then strpos(c.search_text, s.q) > 0
+                else coalesce(student_name_key(concat_ws(' ', c.first_name, c.last_name)) = any (p_name_keys), false)
+                     or coalesce(c.id = any (p_customer_ids), false)
            end
      order by 2 nulls last, c.id
      limit p_limit
@@ -157,8 +159,9 @@ as $$
            g.name_key,
            (array_agg(g.name order by g.completed_at desc))[1] as name
       from linked_signatures g, search s
-     where case when p_name_keys is null then strpos(g.name_key, s.q_key) > 0
-                else g.name_key = any (p_name_keys)
+     where case when p_name_keys is null and p_customer_ids is null then strpos(g.name_key, s.q_key) > 0
+                else coalesce(g.name_key = any (p_name_keys), false)
+                     or coalesce(g.customer_id = any (p_customer_ids), false)
            end
      group by g.customer_id, g.name_key
      order by 3, 1, 2
@@ -176,9 +179,9 @@ as $$
    limit p_limit;
 $$;
 
-revoke all on function public.instructor_student_people(uuid, text, text[], int)
+revoke all on function public.instructor_student_people(uuid, text, text[], uuid[], int)
   from public, anon, authenticated;
-grant execute on function public.instructor_student_people(uuid, text, text[], int)
+grant execute on function public.instructor_student_people(uuid, text, text[], uuid[], int)
   to service_role;
 
 create or replace function public.club_waiver_signatures(p_people jsonb)

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -13,9 +14,11 @@ import {
 import type { SeasonRow } from '../seasons/seasons.repository';
 import { SeasonsService } from '../seasons/seasons.service';
 import {
+  type DraftWaiverStatusDto,
   MAX_REQUEST_LESSONS,
   type RegisterLessonDto,
   type SubmitInsuranceRequestDto,
+  type WaiverEmailCheckDto,
 } from './dto/insurance.dto';
 import {
   byCreatedDesc,
@@ -23,6 +26,7 @@ import {
   CAP_CENTS,
   type InsuranceRecord,
   type InsuranceRequest,
+  requestLessons,
   type SeasonCoverage,
   toRecord,
   toRequest,
@@ -34,10 +38,20 @@ import {
   type RegisterInput,
   type SubmitRequestOutcome,
 } from './lesson-insurance.repository';
+import { LessonWaiverRepository } from './lesson-waiver.repository';
+import {
+  type DraftLessonStatus,
+  type EmailCheckResult,
+  LessonWaiverService,
+  type StudentOption,
+} from './lesson-waiver.service';
 
 export type InsuranceLockReason = OnboardingLockReason;
 
-export const WAIVER_UNCONFIRMED = '请确认每位学生的 waiver 已签署';
+export const UNKNOWN_STUDENT = 'Pick a student from your own list';
+export const STUDENT_NOT_FOUND = 'This student is not on this lesson';
+export const RECORD_NOT_FOUND = 'Insurance record not found';
+export const RECORD_VOIDED = 'This lesson was voided';
 export const NO_SEASON_FOR_DATE = 'No season covers this date';
 export const UNKNOWN_LOCATION = 'Unknown ski area';
 export const LOCATION_CONFLICT = 'Choose a ski area or enter another, not both';
@@ -89,11 +103,6 @@ export interface SubmitRequestResult {
   request: InsuranceRequest;
 }
 
-export interface UnconfirmedWaiver {
-  lessonIndex: number;
-  studentIndex: number;
-}
-
 function toSeason(row: SeasonRow | null): MyInsuranceSeason | null {
   return row
     ? { key: row.key, startsOn: row.starts_on, endsOn: row.ends_on }
@@ -106,6 +115,8 @@ export class MeInsuranceService {
     private readonly repo: LessonInsuranceRepository,
     private readonly seasons: SeasonsService,
     private readonly documents: MeDocumentsService,
+    private readonly waivers: LessonWaiverService,
+    private readonly waiverRepo: LessonWaiverRepository,
   ) {}
 
   async overview(authUserId: string, seasonKey?: string): Promise<MyInsurance> {
@@ -121,6 +132,10 @@ export class MeInsuranceService {
           this.repo.requestsFor(instructor.id, season.key),
         ])
       : [[], []];
+    const waivers = await this.waivers.load([
+      ...rows,
+      ...requestLessons(requests),
+    ]);
     return {
       locked: lockReason !== null,
       lockReason,
@@ -130,8 +145,10 @@ export class MeInsuranceService {
       records: rows
         .filter((row) => row.request_id === null)
         .sort(byLessonDateDesc)
-        .map(toRecord),
-      requests: [...requests].sort(byCreatedDesc).map(toRequest),
+        .map((row) => toRecord(row, waivers)),
+      requests: [...requests]
+        .sort(byCreatedDesc)
+        .map((row) => toRequest(row, waivers)),
     };
   }
 
@@ -148,29 +165,16 @@ export class MeInsuranceService {
         maxLessons: MAX_REQUEST_LESSONS,
       });
     }
-    const unconfirmed: UnconfirmedWaiver[] = dto.lessons.flatMap(
-      (lesson, lessonIndex) =>
-        lesson.students.flatMap((student, studentIndex) =>
-          student.waiverConfirmed ? [] : [{ lessonIndex, studentIndex }],
-        ),
+    const students = await this.waivers.studentsForSubmit(
+      instructor.id,
+      dto.lessons,
     );
-    if (unconfirmed.length > 0) {
-      throw new BadRequestException({
-        statusCode: 400,
-        code: 'waiver_unconfirmed',
-        message: WAIVER_UNCONFIRMED,
-        indexes: unconfirmed,
-      });
-    }
-    const lessons = dto.lessons.map((lesson) => ({
+    const lessons = dto.lessons.map((lesson, i) => ({
       lessonDate: lesson.lessonDate,
       durationHours: lesson.durationHours,
       locationId: lesson.locationId ?? null,
       locationOther: lesson.locationOther ? lesson.locationOther : null,
-      students: lesson.students.map((s) => ({
-        name: s.name,
-        waiverConfirmed: true,
-      })),
+      students: students[i],
     }));
     const conflict = lessons.findIndex(
       (lesson) => lesson.locationId && lesson.locationOther,
@@ -228,7 +232,7 @@ export class MeInsuranceService {
     }
     return {
       created: outcome.outcome === 'created',
-      request: toRequest(row),
+      request: toRequest(row, await this.waivers.load(row.lessons)),
     };
   }
 
@@ -237,17 +241,6 @@ export class MeInsuranceService {
     dto: RegisterLessonDto,
   ): Promise<RegisterResult> {
     const instructor = await this.approvedInstructorFor(authUserId);
-    const unconfirmed = dto.students
-      .map((student, index) => (student.waiverConfirmed ? null : index))
-      .filter((index): index is number => index !== null);
-    if (unconfirmed.length > 0) {
-      throw new BadRequestException({
-        statusCode: 400,
-        code: 'waiver_unconfirmed',
-        message: WAIVER_UNCONFIRMED,
-        indexes: unconfirmed,
-      });
-    }
     const locationOther = dto.locationOther ? dto.locationOther : null;
     if (dto.locationId && locationOther) {
       throw new BadRequestException(LOCATION_CONFLICT);
@@ -260,10 +253,7 @@ export class MeInsuranceService {
       durationHours: dto.durationHours,
       locationId: dto.locationId ?? null,
       locationOther,
-      students: dto.students.map((s) => ({
-        name: s.name,
-        waiverConfirmed: true,
-      })),
+      students: (await this.waivers.studentsForSubmit(instructor.id, [dto]))[0],
       idempotencyKey: dto.idempotencyKey,
       actor: authUserId,
     });
@@ -295,8 +285,78 @@ export class MeInsuranceService {
     }
     return {
       created: outcome.outcome === 'created',
-      record: toRecord(row),
+      record: toRecord(row, await this.waivers.load([row])),
     };
+  }
+
+  async suggestStudents(
+    authUserId: string,
+    query: string,
+    lessonDate?: string,
+  ): Promise<StudentOption[]> {
+    const instructor = await this.approvedInstructorFor(authUserId);
+    return this.waivers.suggest(instructor.id, query, lessonDate);
+  }
+
+  async draftWaiverStatus(
+    authUserId: string,
+    dto: DraftWaiverStatusDto,
+  ): Promise<DraftLessonStatus[]> {
+    const instructor = await this.approvedInstructorFor(authUserId);
+    return this.waivers.draftStatus(instructor.id, dto.lessons);
+  }
+
+  async checkWaiverByEmail(
+    authUserId: string,
+    dto: WaiverEmailCheckDto,
+  ): Promise<EmailCheckResult> {
+    const instructor = await this.approvedInstructorFor(authUserId);
+    return this.waivers.emailCheck(
+      instructor.id,
+      dto.email,
+      dto.name,
+      dto.date,
+    );
+  }
+
+  async pickStudent(
+    authUserId: string,
+    recordId: string,
+    studentId: string,
+    ref: string,
+  ): Promise<InsuranceRecord> {
+    const instructor = await this.approvedInstructorFor(authUserId);
+    const person = await this.waivers.knownPerson(instructor.id, ref);
+    if (!person) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: 'unknown_student',
+        message: UNKNOWN_STUDENT,
+      });
+    }
+    const outcome = await this.waiverRepo.setStudentPerson(
+      instructor.id,
+      recordId,
+      studentId,
+      person,
+    );
+    switch (outcome.outcome) {
+      case 'not_found':
+        throw new NotFoundException(RECORD_NOT_FOUND);
+      case 'no_student':
+        throw new NotFoundException(STUDENT_NOT_FOUND);
+      case 'voided':
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'record_voided',
+          message: RECORD_VOIDED,
+        });
+    }
+    const row = await this.repo.findRecord(recordId);
+    if (!row || row.instructor_id !== instructor.id) {
+      throw new Error(`Insurance record ${recordId} not found`);
+    }
+    return toRecord(row, await this.waivers.load([row]));
   }
 
   private async instructorFor(

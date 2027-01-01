@@ -10,6 +10,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { EmailVerifiedGuard } from '../auth/email-verified.guard';
 import type { SupabaseJwtPayload } from '../auth/jwt-payload.interface';
 import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
+import { ViewAsReadable } from '../view-as/view-as.http';
 import type { GoLiveStatus } from './go-live';
 import { GoLiveService } from './go-live.service';
 
@@ -19,6 +20,7 @@ export class MeGoLiveController {
   constructor(private readonly goLive: GoLiveService) {}
 
   @Get()
+  @ViewAsReadable()
   status(@CurrentUser() user: SupabaseJwtPayload): Promise<GoLiveStatus> {
     return this.goLive.mine(user.sub);
   }

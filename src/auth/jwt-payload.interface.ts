@@ -18,6 +18,7 @@ export interface SupabaseJwtPayload {
   session_id?: string;
   auth_via?: 'api_token';
   token_id?: string;
+  view_as?: { session_id: string; actor_user_id: string };
 }
 
 /** What request.user is after the guard runs. */

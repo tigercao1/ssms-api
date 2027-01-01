@@ -110,19 +110,20 @@ export class DocumentSigningService {
     @Optional() private readonly completedHandler?: DocumentCompletedHandler,
   ) {}
 
-  /** `GET /me/documents/:assignmentId`: the template to render; marks the assignment viewed. */
+  /** `GET /me/documents/:assignmentId`: the template to render; marks the assignment viewed unless `markViewed` is false. */
   async open(
     authUserId: string,
     assignmentId: string,
     language?: DocumentLanguage,
     now = new Date(),
+    markViewed = true,
   ): Promise<SigningDocument> {
     const instructor = await this.me.approvedInstructorFor(authUserId);
     let row = await this.ownedOpenable(instructor, assignmentId);
     const template = await this.loadTemplate(row.template_id);
     const version =
       (language && signerVersion(template, language)) || mainVersion(template);
-    if (row.status === 'assigned') {
+    if (markViewed && row.status === 'assigned') {
       row =
         (await this.assignments.updateIfStatus(row.id, ['assigned'], {
           status: 'viewed',

@@ -116,6 +116,14 @@ export class InstructorsService {
     return this.buildProfile(raced);
   }
 
+  async getForUser(authUserId: string): Promise<InstructorProfile> {
+    const row = await this.repo.findByAuthUserId(authUserId);
+    if (!row) {
+      throw new NotFoundException('Instructor profile not found');
+    }
+    return this.buildProfile(row);
+  }
+
   private async notifyAdminsOfPending(row: InstructorRow): Promise<void> {
     try {
       const admins = await this.repo.listAdminRecipients();

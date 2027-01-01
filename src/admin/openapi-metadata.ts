@@ -1507,6 +1507,25 @@ export default async () => {
             },
           },
         ],
+        [
+          require('../view-as/dto/view-as.dto'),
+          {
+            StartViewAsDto: {
+              instructorId: {
+                required: true,
+                type: () => String,
+                format: 'uuid',
+              },
+            },
+            ViewAsAllowedQueryDto: {
+              instructorId: {
+                required: false,
+                type: () => String,
+                format: 'uuid',
+              },
+            },
+          },
+        ],
       ],
       controllers: [],
     },

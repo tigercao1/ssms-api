@@ -18,7 +18,7 @@ export interface AdminApiTokenOwner {
   emailConfirmedAt: string | null;
 }
 
-function isActiveAdmin(user: User, now: number): boolean {
+export function isActiveAdmin(user: User, now: number): boolean {
   if (user.app_metadata?.role !== 'admin') {
     return false;
   }

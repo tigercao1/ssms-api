@@ -6,6 +6,11 @@
  * shared JWT secret is required. The JWKS URL is derived from SUPABASE_URL
  * (override with SUPABASE_JWKS_URL).
  */
+import {
+  invalidViewAsAdminEmails,
+  VIEW_AS_ADMIN_EMAILS,
+} from '../view-as/view-as-admins';
+
 const REQUIRED_ENV = [
   'SUPABASE_URL',
   // New-style secret API key (`sb_secret_...`), replaces the legacy
@@ -29,6 +34,15 @@ export function validateEnv(config: Record<string, unknown>) {
     throw new Error(
       `Missing required environment variables: ${missing.join(', ')}. ` +
         'See .env.example.',
+    );
+  }
+  const invalidViewAsAdmins = invalidViewAsAdminEmails(
+    config[VIEW_AS_ADMIN_EMAILS],
+  ).length;
+  if (invalidViewAsAdmins > 0) {
+    throw new Error(
+      `${VIEW_AS_ADMIN_EMAILS} must be a comma-separated list of email addresses ` +
+        `(${invalidViewAsAdmins} invalid). See .env.example.`,
     );
   }
   return config;

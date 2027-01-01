@@ -11,6 +11,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { EmailVerifiedGuard } from '../auth/email-verified.guard';
 import type { SupabaseJwtPayload } from '../auth/jwt-payload.interface';
 import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
+import { ViewAsReadable } from '../view-as/view-as.http';
 import { PDF_CONTENT_TYPE } from './template-pdf';
 import {
   EmploymentLetterService,
@@ -23,6 +24,7 @@ export class MeEmploymentLetterController {
   constructor(private readonly letters: EmploymentLetterService) {}
 
   @Get()
+  @ViewAsReadable()
   status(
     @CurrentUser() user: SupabaseJwtPayload,
   ): Promise<EmploymentLetterStatus> {

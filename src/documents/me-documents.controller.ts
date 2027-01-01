@@ -18,6 +18,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { EmailVerifiedGuard } from '../auth/email-verified.guard';
 import type { SupabaseJwtPayload } from '../auth/jwt-payload.interface';
 import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
+import { ViewAsReadable } from '../view-as/view-as.http';
 import { DocumentSigningService } from './document-signing.service';
 import type {
   Checklist,
@@ -41,17 +42,25 @@ export class MeDocumentsController {
   ) {}
 
   @Get()
+  @ViewAsReadable()
   checklist(@CurrentUser() user: SupabaseJwtPayload): Promise<Checklist> {
     return this.documents.checklist(user.sub);
   }
 
   @Get(':assignmentId')
+  @ViewAsReadable()
   open(
     @Param('assignmentId', new ParseUUIDPipe()) assignmentId: string,
     @Query() query: OpenDocumentQueryDto,
     @CurrentUser() user: SupabaseJwtPayload,
   ): Promise<SigningDocument> {
-    return this.signing.open(user.sub, assignmentId, query.language);
+    return this.signing.open(
+      user.sub,
+      assignmentId,
+      query.language,
+      new Date(),
+      !user.view_as,
+    );
   }
 
   @Post(':assignmentId/complete')
@@ -70,6 +79,7 @@ export class MeDocumentsController {
   }
 
   @Get(':assignmentId/signed-url')
+  @ViewAsReadable()
   signedUrl(
     @Param('assignmentId', new ParseUUIDPipe()) assignmentId: string,
     @CurrentUser() user: SupabaseJwtPayload,

@@ -110,6 +110,8 @@ export const AUDIT_ACTIONS = {
   lessonInsuranceRequestMarkUnpaid: 'lesson_insurance_request.mark_unpaid',
   lessonInsuranceRequestVoid: 'lesson_insurance_request.void',
   bugReportUpdate: 'bug_report.update',
+  viewAsStart: 'view_as.start',
+  viewAsEnd: 'view_as.end',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

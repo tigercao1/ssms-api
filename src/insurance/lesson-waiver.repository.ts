@@ -95,10 +95,9 @@ export class SupabaseLessonWaiverRepository extends LessonWaiverRepository {
     if (people.length === 0) {
       return [];
     }
-    const { data, error } = (await this.supabase.rpc(
-      'club_waiver_signatures',
-      { p_people: people },
-    )) as DbResult<PersonSignatureRow[]>;
+    const { data, error } = (await this.supabase.rpc('club_waiver_signatures', {
+      p_people: people,
+    })) as DbResult<PersonSignatureRow[]>;
     check(error, 'load club waiver signatures');
     return data ?? [];
   }

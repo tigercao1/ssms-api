@@ -338,7 +338,9 @@ export class LessonWaiverService {
       );
     }
     const signatures = await this.signaturesOf(
-      [...resolved.values()].flat().flatMap((r) => (r.person ? [r.person] : [])),
+      [...resolved.values()]
+        .flat()
+        .flatMap((r) => (r.person ? [r.person] : [])),
     );
     const views = new Map<string, RecordWaivers>();
     for (const row of lessons) {

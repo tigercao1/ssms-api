@@ -101,8 +101,7 @@ export function toRecord(
   row: InsuranceRecordRow,
   waivers: LessonWaivers,
 ): InsuranceRecord {
-  const { students, waiversComplete, missingWaivers } =
-    waivers.forRecord(row);
+  const { students, waiversComplete, missingWaivers } = waivers.forRecord(row);
   return {
     id: row.id,
     recordNo: row.record_no,

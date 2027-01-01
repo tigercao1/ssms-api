@@ -412,7 +412,11 @@ describe('insurance requests', () => {
         ctx.repo.submitCalls[0].lessons.flatMap((l) =>
           l.students.map((st) => Object.keys(st).sort()),
         ),
-      ).toEqual([['id', 'name'], ['id', 'name'], ['id', 'name']]);
+      ).toEqual([
+        ['id', 'name'],
+        ['id', 'name'],
+        ['id', 'name'],
+      ]);
     });
 
     it('400s a lesson with both a ski area and another, naming it', async () => {

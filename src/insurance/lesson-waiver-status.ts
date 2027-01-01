@@ -35,9 +35,7 @@ export function lessonWaiver(
   const signed = signatures
     .map((at) => ({ at, day: torontoToday(new Date(at)) }))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  const valid = signed.filter(
-    (s) => s.day >= yearStart && s.day <= lessonDate,
-  );
+  const valid = signed.filter((s) => s.day >= yearStart && s.day <= lessonDate);
   if (valid.length > 0) {
     return { status: 'signed', signedAt: valid[valid.length - 1].at };
   }

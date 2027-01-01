@@ -789,7 +789,10 @@ export class InMemoryLessonWaiverRepository extends LessonWaiverRepository {
     );
   }
 
-  people(instructorId: string, query: PeopleQuery): Promise<StudentPersonRow[]> {
+  people(
+    instructorId: string,
+    query: PeopleQuery,
+  ): Promise<StudentPersonRow[]> {
     this.peopleCalls.push({ instructorId, query });
     const rows = (this.lists.get(instructorId) ?? []).filter((row) => {
       const key = studentNameKey(row.name ?? '');
@@ -888,9 +891,9 @@ export class InMemoryLessonWaiverRepository extends LessonWaiverRepository {
     }
     row.students = (row.students ?? []).map((s) => {
       if (s.id !== studentId) return s;
-      const { customerId: _c, nameKey: _n, ...rest } = s;
       return {
-        ...rest,
+        id: s.id,
+        name: s.name,
         customerId: person.customerId,
         ...(person.nameKey && { nameKey: person.nameKey }),
       };

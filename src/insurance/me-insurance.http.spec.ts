@@ -42,8 +42,6 @@ import type { InsuranceRecord } from './insurance.presenters';
 import { LessonInsuranceRepository } from './lesson-insurance.repository';
 import { LessonWaiverRepository } from './lesson-waiver.repository';
 import { LessonWaiverService } from './lesson-waiver.service';
-import { LessonWaiverRepository } from './lesson-waiver.repository';
-import { LessonWaiverService } from './lesson-waiver.service';
 import { MeInsuranceController } from './me-insurance.controller';
 import {
   INSURANCE_DEACTIVATED,

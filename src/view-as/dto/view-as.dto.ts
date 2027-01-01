@@ -13,6 +13,6 @@ export class ViewAsAllowedQueryDto {
 
 export class EndViewAsQueryDto {
   @IsOptional()
-  @IsIn(['exit', 'signed_out'])
-  reason?: 'exit' | 'signed_out';
+  @IsIn(['exit', 'signed_out', 'expired'])
+  reason?: 'exit' | 'signed_out' | 'expired';
 }

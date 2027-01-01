@@ -1525,7 +1525,10 @@ export default async () => {
               },
             },
             EndViewAsQueryDto: {
-              reason: { required: false, enum: ['exit', 'signed_out'] },
+              reason: {
+                required: false,
+                enum: ['exit', 'expired', 'signed_out'],
+              },
             },
           },
         ],

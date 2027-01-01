@@ -71,7 +71,10 @@ function sessionIdOf(actor: SupabaseJwtPayload): string | null {
     : null;
 }
 
-export type ViewAsExitReason = Extract<ViewAsEndReason, 'exit' | 'signed_out'>;
+export type ViewAsExitReason = Extract<
+  ViewAsEndReason,
+  'exit' | 'signed_out' | 'expired'
+>;
 
 @Injectable()
 export class ViewAsService extends ViewAsResolver {

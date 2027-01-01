@@ -479,6 +479,15 @@ describe('View as over HTTP', () => {
       expect(ctx.ends).toHaveLength(1);
     });
 
+    it('records the expiry the portal noticed', async () => {
+      const session = ctx.startSession();
+      await http()
+        .delete(`/admin/view-as/${session.id}?reason=expired`)
+        .set('Authorization', ctx.adminJwt())
+        .expect(204);
+      expect(ctx.ends).toEqual([{ id: session.id, reason: 'expired' }]);
+    });
+
     it('records a sign-out as the reason when the portal says so, and nothing else', async () => {
       const session = ctx.startSession();
       await http()

@@ -204,8 +204,8 @@ begin
   begin
     perform public.lesson_insurance_register(
       b, 'lesson', null, '2027-12-02', 1, null, null,
-      '[{"name": "Ada", "waiverConfirmed": false}]'::jsonb, false, gen_random_uuid(), null);
-    raise exception 'an unconfirmed waiver was accepted';
+      '[{"name": "Ada", "waiverConfirmed": "yes"}]'::jsonb, false, gen_random_uuid(), null);
+    raise exception 'a waiverConfirmed that is not a boolean was accepted';
   exception when check_violation then null;
   end;
   begin
